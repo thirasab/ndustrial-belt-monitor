@@ -3564,20 +3564,22 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 // =========================================================
 (function() {
   var __EDIT_LAYOUT_MODE__ = false;
+  var __SELECTED_EDIT_POINT__ = null;
   var editBtn = document.getElementById("editLayoutBtn");
   var addPosMenuBtn = document.getElementById("addPosMenuBtn");
   if (!editBtn) return;
 
   var bar = document.createElement("div");
   bar.id = "layoutEditorBar";
-  bar.style.cssText = "display:none; position:fixed; top:54px; left:50%; transform:translateX(-50%); z-index:10020; background:rgba(12,18,27,0.96); border:1px solid #00e0ff; border-radius:10px; padding:8px 14px; box-shadow:0 8px 25px rgba(0,0,0,0.8); align-items:center; gap:8px; font-family:ui-monospace,monospace; font-size:12px; color:#fff; flex-wrap:wrap; justify-content:center;";
+  bar.style.cssText = "display:none; position:fixed; top:54px; left:50%; transform:translateX(-50%); z-index:10020; background:rgba(12,18,27,0.96); border:1px solid #00e0ff; border-radius:10px; padding:8px 12px; box-shadow:0 8px 25px rgba(0,0,0,0.85); align-items:center; gap:6px; font-family:ui-monospace,monospace; font-size:12px; color:#fff; flex-wrap:wrap; justify-content:center; max-width:96vw;";
   bar.innerHTML =
-    '<span style="color:#00e0ff; font-weight:bold;">🛠️ EDIT MODE:</span>' +
-    '<span>คลิกจุดเพื่อแก้ Sheet ID/ลบ • ลากเพื่อย้าย</span>' +
-    '<button id="barAddPosBtn" class="rBtn" style="padding:5px 10px; background:rgba(0,224,255,0.2); border-color:#00e0ff; color:#00e0ff;">➕ Add POS</button>' +
-    '<button id="saveLayoutSheetBtn" class="rBtn primary" style="padding:5px 10px; background:rgba(31,210,122,0.2); border-color:#1fd27a;">💾 Save to Sheet</button>' +
-    '<button id="copyLayoutBtn" class="rBtn" style="padding:5px 10px;">📋 Copy JSON</button>' +
-    '<button id="exitLayoutBtn" class="rBtn danger" style="padding:5px 10px;">✕ Done</button>';
+    '<span style="color:#00e0ff; font-weight:bold;">🛠️ EDIT:</span>' +
+    '<button id="barAddPosBtn" class="rBtn" style="padding:5px 9px; background:rgba(0,224,255,0.2); border-color:#00e0ff; color:#00e0ff;">➕ Add POS</button>' +
+    '<button id="barEditPosBtn" class="rBtn" style="padding:5px 9px; background:rgba(255,159,10,0.2); border-color:#ff9f0a; color:#ff9f0a;">✏️ Edit POS</button>' +
+    '<button id="barDeletePosBtn" class="rBtn danger" style="padding:5px 9px; background:rgba(255,59,48,0.22); border-color:#ff3b30; color:#ff6b63;">🗑️ Delete POS</button>' +
+    '<button id="saveLayoutSheetBtn" class="rBtn primary" style="padding:5px 9px; background:rgba(31,210,122,0.22); border-color:#1fd27a; color:#1fd27a;">💾 Save to Sheet</button>' +
+    '<button id="copyLayoutBtn" class="rBtn" style="padding:5px 9px;">📋 JSON</button>' +
+    '<button id="exitLayoutBtn" class="rBtn" style="padding:5px 9px;">✕ Done</button>';
   document.body.appendChild(bar);
 
   function extractSheetId_(input) {
@@ -3585,6 +3587,15 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     if (!s) return "";
     var m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
     return m ? m[1] : s;
+  }
+
+  function getPointsInCurrentMode_() {
+    var mode = (__PAGE_MODE__ === "PM10") ? "PM10" : "BELT";
+    return MAP_POINTS.filter(function(p) {
+      return p && p.modes && p.modes.includes(mode);
+    }).sort(function(a, b) {
+      return Number(a.pos) - Number(b.pos);
+    });
   }
 
   function getNextPosNumber_(mode) {
@@ -3597,6 +3608,23 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       }
     }
     return maxPos + 1;
+  }
+
+  function selectEditPoint_(p) {
+    __SELECTED_EDIT_POINT__ = p || null;
+    for (var i = 0; i < MAP_POINTS.length; i++) {
+      var pt = MAP_POINTS[i];
+      if (!pt.__el) continue;
+      if (__EDIT_LAYOUT_MODE__) {
+        if (pt === __SELECTED_EDIT_POINT__) {
+          pt.__el.style.outline = "3px solid #ffd60a";
+          pt.__el.style.boxShadow = "0 0 14px #ffd60a";
+        } else {
+          pt.__el.style.outline = "2px dashed #00e0ff";
+          pt.__el.style.boxShadow = "";
+        }
+      }
+    }
   }
 
   function refreshSingleCardHtml_(p) {
@@ -3621,6 +3649,9 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
   function removePointFromMap_(targetPoint) {
     if (!targetPoint) return;
+    if (__SELECTED_EDIT_POINT__ === targetPoint) {
+      __SELECTED_EDIT_POINT__ = null;
+    }
     if (targetPoint.__marker && typeof map !== "undefined" && map) {
       try { map.removeLayer(targetPoint.__marker); } catch (_) {}
     }
@@ -3634,51 +3665,86 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }
   }
 
-  function confirmAndDeletePos_(p) {
-    var mode = (p.modes && p.modes[0]) || __PAGE_MODE__ || "BELT";
+  // ลบจุด POS (เลือกจุดจาก Dropdown ได้ หรือรับจุดที่คลิกมาโดยตรง)
+  function openDeletePosModal_(preselectedPoint) {
+    var list = getPointsInCurrentMode_();
+    if (!list.length) {
+      showToast("ไม่มีจุด POS ในโหมดนี้", "warn");
+      return;
+    }
+
+    var target = preselectedPoint && list.includes(preselectedPoint)
+      ? preselectedPoint
+      : (__SELECTED_EDIT_POINT__ && list.includes(__SELECTED_EDIT_POINT__) ? __SELECTED_EDIT_POINT__ : list[0]);
+
+    var mode = (__PAGE_MODE__ === "PM10") ? "PM10" : "BELT";
+    var optionsHtml = list.map(function(pt) {
+      var label = "POS " + pt.pos;
+      if (mode === "PM10" && pt.location) label += " (" + pt.location + ")";
+      if (mode === "BELT" && pt.belts && pt.belts.length) label += " [" + pt.belts.join(", ") + "]";
+      return '<option value="' + pt.pos + '" ' + (pt === target ? "selected" : "") + '>' + esc(label) + '</option>';
+    }).join("");
+
     Swal.fire({
-      title: "🗑️ ยืนยันลบจุด POS " + p.pos + " (" + mode + ")",
-      text: "กรอกรหัสผ่านเพื่อลบจุดนี้ออกจากแผนที่และ Google Sheets ถาวร",
-      input: "password",
-      inputPlaceholder: "Password",
+      title: "🗑️ ลบจุด POS (" + mode + ")",
+      html:
+        '<div style="text-align:left; display:flex; flex-direction:column; gap:10px; font-size:13px;">' +
+          '<div>' +
+            '<label style="font-weight:bold; display:block; margin-bottom:4px;">เลือกจุด POS ที่ต้องการลบถาวร</label>' +
+            '<select id="delPosSelect" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;">' +
+              optionsHtml +
+            '</select>' +
+          '</div>' +
+          '<div>' +
+            '<label style="font-weight:bold; display:block; margin-bottom:4px;">รหัสผ่านยืนยันการลบ (Password)</label>' +
+            '<input id="delPosPass" type="password" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" placeholder="กรอกรหัสผ่าน">' +
+          '</div>' +
+        '</div>',
       showCancelButton: true,
-      confirmButtonText: "ลบถาวร",
+      confirmButtonText: "🗑️ ลบจุดนี้ถาวร",
       cancelButtonText: "ยกเลิก",
       confirmButtonColor: "#ff3b30",
       reverseButtons: true,
-      preConfirm: function(pw) {
-        if ((pw || "").trim() !== DELETE_PASSWORD) {
+      preConfirm: function() {
+        var posNum = Number(document.getElementById("delPosSelect").value);
+        var pw = (document.getElementById("delPosPass").value || "").trim();
+        if (pw !== DELETE_PASSWORD) {
           Swal.showValidationMessage("รหัสผ่านไม่ถูกต้อง");
           return false;
         }
-        return true;
+        var found = list.find(function(pt) { return Number(pt.pos) === posNum; });
+        if (!found) {
+          Swal.showValidationMessage("ไม่พบจุด POS ที่เลือก");
+          return false;
+        }
+        return found;
       }
     }).then(function(res) {
-      if (!res.isConfirmed) return;
+      if (!res.isConfirmed || !res.value) return;
+      var pointToDelete = res.value;
 
-      // หากเป็นจุดที่เพิ่งกด Add แล้วยังไม่เคย Save ลง Sheet ให้ลบบนหน้าจอทันที
-      if (p._unsaved) {
-        removePointFromMap_(p);
-        showToast("ลบจุด POS " + p.pos + " แล้ว", "ok");
+      if (pointToDelete._unsaved) {
+        removePointFromMap_(pointToDelete);
+        showToast("ลบจุด POS " + pointToDelete.pos + " แล้ว", "ok");
         return;
       }
 
-      var loader = makeDelayedLoader(150, "กำลังลบจุด POS " + p.pos + "...", "กรุณารอสักครู่");
-      callGasAPI('deleteMapPoint', {}, 'POST', { mode: mode, pos: p.pos }, { cancelPrevious: false })
+      var loader = makeDelayedLoader(150, "กำลังลบจุด POS " + pointToDelete.pos + "...", "กรุณารอสักครู่");
+      callGasAPI('deleteMapPoint', {}, 'POST', { mode: mode, pos: pointToDelete.pos }, { cancelPrevious: false })
         .then(function(apiRes) {
           loader.close();
           if (!apiRes || apiRes.ok === false) {
             showToast("ลบไม่สำเร็จ", "err", (apiRes && apiRes.error) || "Unknown error");
             return;
           }
-          removePointFromMap_(p);
+          removePointFromMap_(pointToDelete);
           try {
             localStorage.removeItem("scada_gas_cache_v1_map_points");
             localStorage.removeItem("scada_gas_cache_v1_status_all");
             localStorage.removeItem("scada_gas_cache_v1_pm10_snapshot_all");
           } catch (_) {}
 
-          showToast("ลบจุด POS " + p.pos + " สำเร็จ!", "ok", "อัปเดตข้อมูลใน Google Sheets เรียบร้อย");
+          showToast("ลบจุด POS " + pointToDelete.pos + " สำเร็จ!", "ok", "ลบออกจาก Google Sheets เรียบร้อย");
         })
         .catch(function(err) {
           loader.close();
@@ -3687,56 +3753,95 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     });
   }
 
-  function openEditPosModal_(p) {
-    if (!p) return;
-    var mode = (p.modes && p.modes[0]) || __PAGE_MODE__ || "BELT";
-    var curBelts = Array.isArray(p.belts) ? p.belts.join(", ") : (p.belts || "");
-    var curSheetId = p.sheetId || "";
-    var curSheetName = p.sheetName || "";
-    var curLoc = p.location || ("POS " + p.pos);
-    var curGroup = p.group || "";
+  // แก้ไขจุด POS (เปลี่ยนจุดจาก Dropdown ได้ หรือรับจุดที่คลิกมาโดยตรง)
+  function openEditPosModal_(preselectedPoint) {
+    var list = getPointsInCurrentMode_();
+    if (!list.length) {
+      showToast("ไม่มีจุด POS ในโหมดนี้", "warn");
+      return;
+    }
+
+    var currentPt = preselectedPoint && list.includes(preselectedPoint)
+      ? preselectedPoint
+      : (__SELECTED_EDIT_POINT__ && list.includes(__SELECTED_EDIT_POINT__) ? __SELECTED_EDIT_POINT__ : list[0]);
+
+    selectEditPoint_(currentPt);
+    var mode = (__PAGE_MODE__ === "PM10") ? "PM10" : "BELT";
+
+    var optionsHtml = list.map(function(pt) {
+      var label = "POS " + pt.pos;
+      if (mode === "PM10" && pt.location) label += " (" + pt.location + ")";
+      if (mode === "BELT" && pt.belts && pt.belts.length) label += " [" + pt.belts.join(", ") + "]";
+      return '<option value="' + pt.pos + '" ' + (pt === currentPt ? "selected" : "") + '>' + esc(label) + '</option>';
+    }).join("");
 
     Swal.fire({
-      title: "✏️ แก้ไขจุด POS " + p.pos + " (" + mode + ")",
+      title: "✏️ แก้ไขข้อมูล POS (" + mode + ")",
       html:
         '<div style="text-align:left; display:flex; flex-direction:column; gap:10px; font-size:13px;">' +
+          '<div>' +
+            '<label style="font-weight:bold; display:block; margin-bottom:4px;">เลือกจุด POS ที่ต้องการแก้ไข</label>' +
+            '<select id="editPosSelect" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px; font-weight:bold;">' +
+              optionsHtml +
+            '</select>' +
+          '</div>' +
           (mode === "PM10"
             ? '<div>' +
                 '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อจุดติดตั้ง (Location)</label>' +
-                '<input id="editPosLoc" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" value="' + esc(curLoc) + '">' +
+                '<input id="editPosLoc" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" value="' + esc(currentPt.location || ("POS " + currentPt.pos)) + '">' +
               '</div>'
             : '<div>' +
                 '<label style="font-weight:bold; display:block; margin-bottom:4px;">กลุ่มเครื่อง / Mill (Group)</label>' +
-                '<input id="editPosGroup" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" placeholder="เช่น CM10 หรือ CM11" value="' + esc(curGroup) + '">' +
+                '<input id="editPosGroup" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" placeholder="เช่น CM10 หรือ CM11" value="' + esc(currentPt.group || "") + '">' +
               '</div>' +
               '<div>' +
                 '<label style="font-weight:bold; display:block; margin-bottom:4px;">รหัสสายพาน (คั่นด้วยจุลภาค , สูงสุด 3 เส้น)</label>' +
-                '<input id="editPosBelts" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" placeholder="เช่น 6525.09, 6535.09" value="' + esc(curBelts) + '">' +
+                '<input id="editPosBelts" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:14px;" placeholder="เช่น 6525.09, 6535.09" value="' + esc(Array.isArray(currentPt.belts) ? currentPt.belts.join(", ") : (currentPt.belts || "")) + '">' +
               '</div>'
           ) +
           '<div>' +
             '<label style="font-weight:bold; display:block; margin-bottom:4px;">Google Sheet ID (หรือวางลิงก์ Sheet ใหม่)</label>' +
-            '<input id="editPosSheetId" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เว้นว่างหากใช้ค่าเดิมในระบบ" value="' + esc(curSheetId) + '">' +
+            '<input id="editPosSheetId" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="วาง Sheet ID หรือ URL เต็ม" value="' + esc(currentPt.sheetId || "") + '">' +
           '</div>' +
           '<div>' +
-            '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อแท็บชีต (Sheet Tab Name) <span style="opacity:.65;font-weight:normal;">(เว้นว่าง = ดึงแท็บแรกอัตโนมัติ)</span></label>' +
-            '<input id="editPosSheetName" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เช่น ชีต1 / Sheet1 / Log" value="' + esc(curSheetName) + '">' +
+            '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อแท็บชีต (Sheet Tab Name) <span style="opacity:.65;font-weight:normal;">(เว้นว่าง = ใช้แท็บแรกอัตโนมัติ)</span></label>' +
+            '<input id="editPosSheetName" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เช่น ชีต1 / Sheet1 / Log" value="' + esc(currentPt.sheetName || "") + '">' +
           '</div>' +
-          '<div style="border-top:1px dashed rgba(255,255,255,0.18); padding-top:10px; margin-top:2px; display:flex; justify-content:space-between; align-items:center;">' +
-            '<span style="font-size:11px; opacity:0.75;">พิกัด: ' + p.lat + ', ' + p.lng + '</span>' +
-            '<button type="button" id="btnDeleteThisPos" class="rBtn danger" style="padding:6px 12px; font-size:12px;">🗑️ ลบจุด POS ' + p.pos + '</button>' +
+          '<div style="border-top:1px dashed rgba(255,255,255,0.18); padding-top:10px; margin-top:2px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+            '<span id="editPosCoordTxt" style="font-size:11px; opacity:0.75;">พิกัด: ' + currentPt.lat + ', ' + currentPt.lng + '</span>' +
+            '<button type="button" id="btnDeleteThisPos" class="rBtn danger" style="padding:6px 12px; font-size:12px;">🗑️ ลบจุด POS นี้</button>' +
           '</div>' +
         '</div>',
       showCancelButton: true,
-      confirmButtonText: "✅ อัปเดตค่า",
+      confirmButtonText: "✅ อัปเดตข้อมูล",
       cancelButtonText: "ยกเลิก",
       confirmButtonColor: "#1fd27a",
       didOpen: function() {
+        var sel = document.getElementById("editPosSelect");
         var delBtn = document.getElementById("btnDeleteThisPos");
+
+        sel.addEventListener("change", function() {
+          var chosenPos = Number(sel.value);
+          var found = list.find(function(pt) { return Number(pt.pos) === chosenPos; });
+          if (!found) return;
+          currentPt = found;
+          selectEditPoint_(found);
+
+          if (mode === "PM10") {
+            document.getElementById("editPosLoc").value = found.location || ("POS " + found.pos);
+          } else {
+            document.getElementById("editPosGroup").value = found.group || "";
+            document.getElementById("editPosBelts").value = Array.isArray(found.belts) ? found.belts.join(", ") : (found.belts || "");
+          }
+          document.getElementById("editPosSheetId").value = found.sheetId || "";
+          document.getElementById("editPosSheetName").value = found.sheetName || "";
+          document.getElementById("editPosCoordTxt").textContent = "พิกัด: " + found.lat + ", " + found.lng;
+        });
+
         if (delBtn) {
           delBtn.addEventListener("click", function() {
             Swal.close();
-            setTimeout(function() { confirmAndDeletePos_(p); }, 120);
+            setTimeout(function() { openDeletePosModal_(currentPt); }, 120);
           });
         }
       },
@@ -3747,7 +3852,8 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
         if (mode === "PM10") {
           var newLoc = document.getElementById("editPosLoc").value.trim();
           return {
-            location: newLoc || ("POS " + p.pos),
+            point: currentPt,
+            location: newLoc || ("POS " + currentPt.pos),
             sheetId: newSheetId,
             sheetName: newSheetName
           };
@@ -3763,6 +3869,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
             return false;
           }
           return {
+            point: currentPt,
             group: newGroup,
             belts: beltsArr,
             sheetId: newSheetId,
@@ -3773,21 +3880,22 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }).then(function(res) {
       if (!res.isConfirmed || !res.value) return;
       var val = res.value;
+      var targetPt = val.point;
 
-      p.sheetId = val.sheetId;
-      p.sheetName = val.sheetName;
+      targetPt.sheetId = val.sheetId;
+      targetPt.sheetName = val.sheetName;
       if (mode === "PM10") {
-        p.location = val.location;
+        targetPt.location = val.location;
       } else {
-        p.group = val.group;
-        p.belts = val.belts;
-        refreshSingleCardHtml_(p);
+        targetPt.group = val.group;
+        targetPt.belts = val.belts;
+        refreshSingleCardHtml_(targetPt);
       }
 
       showToast(
-        "อัปเดตข้อมูล POS " + p.pos + " ชั่วคราวแล้ว",
+        "อัปเดต POS " + targetPt.pos + " แล้ว",
         "warn",
-        "อย่าลืมกดปุ่ม 💾 Save to Sheet เพื่อบันทึกลง Google Sheets"
+        "กดปุ่ม 💾 Save to Sheet เพื่อบันทึกลง Google Sheets"
       );
     });
   }
@@ -3933,10 +4041,11 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       }
 
       setEditMode(true);
+      selectEditPoint_(newPoint);
       showToast(
         "เพิ่มจุด POS " + newPoint.pos + " (" + info.mode + ") แล้ว",
         "ok",
-        "ลากจุด/กล่องการ์ดไปวางตำแหน่งจริง แล้วกด 💾 Save to Sheet"
+        "ลากจุดไปวางตำแหน่งจริง แล้วกด 💾 Save to Sheet"
       );
     });
   }
@@ -3957,7 +4066,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
       if (__EDIT_LAYOUT_MODE__) {
         p.__el.style.cursor = "grab";
-        p.__el.style.outline = "2px dashed #00e0ff";
+        p.__el.style.outline = (p === __SELECTED_EDIT_POINT__) ? "3px solid #ffd60a" : "2px dashed #00e0ff";
         p.__card.style.cursor = "move";
         p.__card.style.outline = "2px dashed #ff9f0a";
         if (p.modes && p.modes.includes(__PAGE_MODE__) && __PAGE_MODE__ !== "PM10") {
@@ -3967,6 +4076,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       } else {
         p.__el.style.cursor = "pointer";
         p.__el.style.outline = "none";
+        p.__el.style.boxShadow = "";
         p.__card.style.cursor = "pointer";
         p.__card.style.outline = "none";
         if (__PAGE_MODE__ === "PM10" || window.innerWidth <= 768) {
@@ -3987,11 +4097,26 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       return { x: ev.clientX, y: ev.clientY };
     }
 
-    // ลากจุด POS (หากคลิกเฉยๆ โดยไม่ลาก จะเปิดหน้าต่างแก้ไข Sheet ID / ลบ POS)
+    // ดักจับการคลิกในโหมด Edit (Capture Phase เพื่อป้องกันไม่ให้เด้งเปิดกราฟ PM10/History)
+    function onEditClick_(e) {
+      if (!__EDIT_LAYOUT_MODE__) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      if (p.__justDragged) return;
+      selectEditPoint_(p);
+      openEditPosModal_(p);
+    }
+
+    p.__el.addEventListener("click", onEditClick_, true);
+    p.__card.addEventListener("click", onEditClick_, true);
+
+    // ลากจุด POS (Mouse & Touch)
     function startDotDrag_(e) {
       if (!__EDIT_LAYOUT_MODE__) return;
       e.preventDefault();
       e.stopPropagation();
+      selectEditPoint_(p);
 
       var startXY = getClientXY_(e);
       var hasMoved = false;
@@ -4003,6 +4128,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           return;
         }
         hasMoved = true;
+        p.__justDragged = true;
 
         var rect = document.getElementById("mapCanvas").getBoundingClientRect();
         var pt = L.point(ptXY.x - rect.left, ptXY.y - rect.top);
@@ -4018,10 +4144,9 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
         window.removeEventListener("touchmove", onMove);
         window.removeEventListener("touchend", onUp);
 
-        if (!hasMoved) {
-          openEditPosModal_(p);
-        } else {
+        if (hasMoved) {
           showToast("POS " + p.pos + " moved", "ok", p.lat + ", " + p.lng);
+          setTimeout(function() { p.__justDragged = false; }, 120);
         }
       }
 
@@ -4034,11 +4159,12 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     p.__el.addEventListener("mousedown", startDotDrag_);
     p.__el.addEventListener("touchstart", startDotDrag_, { passive: false });
 
-    // ลากกล่อง Card (หากคลิกเฉยๆ โดยไม่ลาก จะเปิดหน้าต่างแก้ไข Sheet ID / ลบ POS)
+    // ลากกล่อง Card (Mouse & Touch)
     function startCardDrag_(e) {
       if (!__EDIT_LAYOUT_MODE__) return;
       e.preventDefault();
       e.stopPropagation();
+      selectEditPoint_(p);
 
       var startXY = getClientXY_(e);
       var origDx = Number(p.labelDx) || 0;
@@ -4054,6 +4180,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           return;
         }
         hasMoved = true;
+        p.__justDragged = true;
 
         var diffX = (curXY.x - startXY.x) / scaleFactor;
         var diffY = (curXY.y - startXY.y) / scaleFactor;
@@ -4068,10 +4195,9 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
         window.removeEventListener("touchmove", onMove);
         window.removeEventListener("touchend", onUp);
 
-        if (!hasMoved) {
-          openEditPosModal_(p);
-        } else {
+        if (hasMoved) {
           showToast("Card POS " + p.pos, "ok", "dx: " + p.labelDx + ", dy: " + p.labelDy);
+          setTimeout(function() { p.__justDragged = false; }, 120);
         }
       }
 
@@ -4108,6 +4234,16 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
   document.getElementById("barAddPosBtn").addEventListener("click", function(e) {
     e.stopPropagation();
     openAddPosModal_();
+  });
+
+  document.getElementById("barEditPosBtn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    openEditPosModal_(__SELECTED_EDIT_POINT__);
+  });
+
+  document.getElementById("barDeletePosBtn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    openDeletePosModal_(__SELECTED_EDIT_POINT__);
   });
 
   document.getElementById("exitLayoutBtn").addEventListener("click", function() {
