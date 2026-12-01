@@ -3569,7 +3569,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 })();
 
 // =========================================================
-// 21. DRAG & DROP LAYOUT EDITOR + ADD / EDIT / DELETE POS
+// 21. DRAG & DROP LAYOUT EDITOR + ADD / EDIT / DELETE / TEST POS
 // =========================================================
 (function() {
   var __EDIT_LAYOUT_MODE__ = false;
@@ -3586,6 +3586,10 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     '<button id="barAddPosBtn" class="rBtn" style="padding:5px 9px; background:rgba(0,224,255,0.2); border-color:#00e0ff; color:#00e0ff;">➕ Add POS</button>' +
     '<button id="barEditPosBtn" class="rBtn" style="padding:5px 9px; background:rgba(255,159,10,0.2); border-color:#ff9f0a; color:#ff9f0a;">✏️ Edit POS</button>' +
     '<button id="barDeletePosBtn" class="rBtn danger" style="padding:5px 9px; background:rgba(255,59,48,0.22); border-color:#ff3b30; color:#ff6b63;">🗑️ Delete POS</button>' +
+    '<button id="barTestPm10Btn" class="rBtn" style="padding:5px 9px; background:rgba(179,139,255,0.22); border-color:#b38bff; color:#d8c4ff;">🧪 Test PM10</button>' +
+    '<button id="barTestAllPm10Btn" class="rBtn" style="padding:5px 9px; background:rgba(0,224,255,0.18); border-color:#00e0ff; color:#fff;">📡 Test All PM10</button>' +
+    '<button id="barTestAllBeltBtn" class="rBtn" style="padding:5px 9px; background:rgba(31,210,122,0.18); border-color:#1fd27a; color:#a7f3d0;">⛓️ Test All BELT</button>' +
+    '<button id="barReloadSheetBtn" class="rBtn" style="padding:5px 9px; background:rgba(0,224,255,0.14); border-color:rgba(0,224,255,0.5); color:#00e0ff;">🔄 Reload Sheet</button>' +
     '<button id="saveLayoutSheetBtn" class="rBtn primary" style="padding:5px 9px; background:rgba(31,210,122,0.22); border-color:#1fd27a; color:#1fd27a;">💾 Save to Sheet</button>' +
     '<button id="copyLayoutBtn" class="rBtn" style="padding:5px 9px;">📋 JSON</button>' +
     '<button id="exitLayoutBtn" class="rBtn" style="padding:5px 9px;">✕ Done</button>';
@@ -3596,6 +3600,390 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     if (!s) return "";
     var m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
     return m ? m[1] : s;
+  }
+
+  function applyPm10TestToUi_(posNum, res, locFallback) {
+    if (!res || res.ok === false || res.latestValue == null || !isFinite(Number(res.latestValue))) return;
+    var v = Number(res.latestValue);
+    var locName = res.location || locFallback || ("POS " + posNum);
+    var tsVal = (typeof pm10Ts_ === "function") ? pm10Ts_(res.latestTime) : Date.now();
+
+    if (typeof setPm10Latest_ === "function" && posNum > 0) {
+      setPm10Latest_(posNum, { v: v, time: res.latestTime || "", ts: tsVal, loc: locName });
+    }
+    if (typeof updateMapDotPm10_ === "function" && posNum > 0) {
+      updateMapDotPm10_(posNum);
+    }
+    if (__PAGE_MODE__ === "PM10" && typeof updatePosCards_PM10_ === "function") {
+      updatePosCards_PM10_();
+    }
+    if (window.__LAST_DATA__ && typeof buildAiRows_ === "function") {
+      buildAiRows_(window.__LAST_DATA__);
+      if (typeof updateGlobalLeftAlarms_ === "function") updateGlobalLeftAlarms_();
+    }
+  }
+
+  function runPm10ReadingTest_(opts) {
+    opts = opts || {};
+    var posNum = Number(opts.pos || 0);
+    var sheetId = extractSheetId_(opts.sheetId || "");
+    var sheetName = String(opts.sheetName || "").trim();
+    var locName = String(opts.location || ("POS " + (posNum || "-"))).trim();
+    var resBox = opts.resultBoxId ? document.getElementById(opts.resultBoxId) : null;
+    var triggerBtn = opts.btnId ? document.getElementById(opts.btnId) : null;
+
+    if (triggerBtn) triggerBtn.disabled = true;
+    if (resBox) {
+      resBox.style.display = "block";
+      resBox.style.borderColor = "rgba(179,139,255,0.55)";
+      resBox.style.color = "#d8c4ff";
+      resBox.innerHTML = "🧪 กำลังทดสอบอ่านค่า PM10 จาก Google Sheets...";
+    }
+
+    var loader = !resBox ? makeDelayedLoader(150, "กำลังทดสอบค่า PM10...", locName) : null;
+
+    callGasAPI('testPm10PosReading', {
+      pos: posNum,
+      sheetId: sheetId,
+      sheetName: sheetName,
+      location: locName
+    }, 'GET', null, { cancelPrevious: false })
+      .then(function(res) {
+        if (loader) loader.close();
+        if (triggerBtn) triggerBtn.disabled = false;
+
+        if (!res || res.ok === false) {
+          var errMsg = (res && res.error) || "ทดสอบอ่านค่า PM10 ไม่สำเร็จ";
+          if (resBox) {
+            resBox.style.borderColor = "#ff3b30";
+            resBox.style.color = "#ff6b63";
+            resBox.innerHTML = "❌ " + esc(errMsg);
+          } else {
+            showToast("Test PM10 ล้มเหลว", "err", errMsg);
+          }
+          return;
+        }
+
+        applyPm10TestToUi_(posNum, res, locName);
+
+        var v = res.latestValue;
+        var st = res.statusLabel || "NO_DATA";
+        var badgeColor = (st === "BAD") ? "#ff3b30" : (st === "WARN") ? "#ff9f0a" : (st === "OK") ? "#1fd27a" : "#9fb2c9";
+        var valStr = (v != null && isFinite(Number(v))) ? (Number(v).toFixed(1) + " µg/m³") : "ไม่มีตัวเลข";
+
+        if (resBox) {
+          resBox.style.borderColor = badgeColor;
+          resBox.style.color = badgeColor;
+          resBox.innerHTML =
+            '<div>🧪 <b>ผลทดสอบ PM10 (' + esc(locName) + '):</b> <span style="font-size:13px;">' + esc(valStr) + '</span> [' + esc(st) + ']</div>' +
+            '<div style="color:#dbe7f5; margin-top:2px;">🕒 เวลาล่าสุด: ' + esc(res.latestTime || "-") + ' • ไฟล์: ' + esc(res.fileName || "-") + ' (' + esc(res.sheetName || "-") + ')</div>';
+        } else {
+          showToast(
+            "PM10 " + locName + ": " + valStr + " (" + st + ")",
+            st === "BAD" ? "err" : (st === "WARN" ? "warn" : "ok"),
+            "เวลา: " + (res.latestTime || "-")
+          );
+        }
+      })
+      .catch(function(err) {
+        if (loader) loader.close();
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (resBox) {
+          resBox.style.borderColor = "#ff3b30";
+          resBox.style.color = "#ff6b63";
+          resBox.innerHTML = "❌ Network Error: " + esc(String(err));
+        } else {
+          showToast("Test PM10 ล้มเหลว", "err", String(err));
+        }
+      });
+  }
+
+  function runAllPm10ReadingsTest_() {
+    var btn = document.getElementById("barTestAllPm10Btn");
+    if (btn) btn.disabled = true;
+
+    var loader = makeDelayedLoader(150, "กำลังทดสอบ PM10 ทุกจุด...", "ตรวจสอบค่าขึ้นและ Stale พร้อมกัน");
+
+    callGasAPI('testAllPm10Readings', {}, 'GET', null, { cancelPrevious: false })
+      .then(function(res) {
+        if (loader) loader.close();
+        if (btn) btn.disabled = false;
+
+        if (!res || res.ok === false || !Array.isArray(res.items)) {
+          showToast("Test All PM10 ล้มเหลว", "err", (res && res.error) || "ไม่สามารถดึงข้อมูลได้");
+          return;
+        }
+
+        var snapMap = {};
+        res.items.forEach(function(it) {
+          if (it.v != null && isFinite(Number(it.v))) {
+            snapMap[it.pos] = {
+              v: Number(it.v),
+              time: it.time || "",
+              ts: it.ts || null,
+              loc: it.location || ("POS " + it.pos)
+            };
+          } else {
+            snapMap[it.pos] = null;
+          }
+        });
+        if (typeof applyPm10SnapshotData_ === "function") {
+          applyPm10SnapshotData_(snapMap);
+        }
+        try { writeGasCache_("pm10_snapshot_all", snapMap); } catch (_) {}
+
+        var sum = res.summary || { total: res.items.length, active: 0, stale: 0, error: 0 };
+        var rowsHtml = res.items.map(function(it) {
+          var st = it.state || "NO_DATA";
+          var stColor = "#9fb2c9";
+          var stBadgeBg = "rgba(159,178,201,0.15)";
+
+          if (st === "OK") {
+            stColor = "#1fd27a";
+            stBadgeBg = "rgba(31,210,122,0.16)";
+          } else if (st === "WARN") {
+            stColor = "#ff9f0a";
+            stBadgeBg = "rgba(255,159,10,0.18)";
+          } else if (st === "BAD") {
+            stColor = "#ff3b30";
+            stBadgeBg = "rgba(255,59,48,0.20)";
+          } else if (st === "STALE" || st === "NO_DATA") {
+            stColor = "#ff9f0a";
+            stBadgeBg = "rgba(255,159,10,0.14)";
+          } else if (st === "ERROR") {
+            stColor = "#ff3b30";
+            stBadgeBg = "rgba(255,59,48,0.20)";
+          }
+
+          var valTxt = (it.v != null && isFinite(Number(it.v)))
+            ? (Number(it.v).toFixed(1) + " µg/m³")
+            : "-";
+
+          var ageTxt = (it.ageMin != null && isFinite(Number(it.ageMin)))
+            ? (Number(it.ageMin) + "m")
+            : "-";
+
+          return '<tr>' +
+            '<td class="mono" style="font-weight:900;">POS ' + esc(String(it.pos)) + '</td>' +
+            '<td style="max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + esc(it.location || "") + '">' + esc(it.location || "-") + '</td>' +
+            '<td class="mono" style="text-align:right; font-weight:900; color:' + stColor + ';">' + esc(valTxt) + '</td>' +
+            '<td class="mono" style="text-align:center;">' + esc(ageTxt) + '</td>' +
+            '<td class="mono" style="text-align:center;"><span style="display:inline-block; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:900; color:' + stColor + '; background:' + stBadgeBg + ';">' + esc(st) + '</span></td>' +
+          '</tr>';
+        }).join("");
+
+        Swal.fire({
+          title: "📡 ผลทดสอบอ่านค่า PM10 ทุกจุด (" + sum.total + " จุด)",
+          width: 720,
+          html:
+            '<div style="text-align:left; font-size:12px;">' +
+              '<div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:10px; font-family:ui-monospace,monospace;">' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(31,210,122,0.12); border:1px solid rgba(31,210,122,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#1fd27a;">' + sum.active + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">ค่าขึ้น / ปกติ (ACTIVE)</div>' +
+                '</div>' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(255,159,10,0.12); border:1px solid rgba(255,159,10,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#ff9f0a;">' + sum.stale + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">STALE / NO DATA</div>' +
+                '</div>' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(255,59,48,0.12); border:1px solid rgba(255,59,48,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#ff3b30;">' + sum.error + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">ERROR</div>' +
+                '</div>' +
+              '</div>' +
+              '<div style="max-height:340px; overflow:auto; border:1px solid rgba(255,255,255,0.12); border-radius:8px;">' +
+                '<table style="width:100%; border-collapse:collapse; font-size:11px;">' +
+                  '<thead><tr>' +
+                    '<th>POS</th><th>จุดติดตั้ง</th><th style="text-align:right;">ค่าฝุ่น</th><th style="text-align:center;">อายุ</th><th style="text-align:center;">สถานะ</th>' +
+                  '</tr></thead>' +
+                  '<tbody>' + (rowsHtml || '<tr><td colspan="5" style="text-align:center;">ไม่มีข้อมูล</td></tr>') + '</tbody>' +
+                '</table>' +
+              '</div>' +
+              '<div style="margin-top:6px; font-size:10.5px; opacity:.75; font-family:ui-monospace,monospace;">ตรวจเมื่อ: ' + esc(res.testedAt || "-") + ' • เกณฑ์ STALE: ข้อมูลเก่ากว่า 60 นาที</div>' +
+            '</div>',
+          confirmButtonText: "ปิด"
+        });
+      })
+      .catch(function(err) {
+        if (loader) loader.close();
+        if (btn) btn.disabled = false;
+        showToast("Test All PM10 ล้มเหลว", "err", String(err));
+      });
+  }
+
+  function runAllBeltReadingsTest_() {
+    var btn = document.getElementById("barTestAllBeltBtn");
+    if (btn) btn.disabled = true;
+
+    var loader = makeDelayedLoader(150, "กำลังทดสอบสายพาน BELT ทุกจุด...", "ตรวจสอบค่าขึ้นและ OFFLINE / STALE พร้อมกัน");
+
+    callGasAPI('testAllBeltReadings', {}, 'GET', null, { cancelPrevious: false })
+      .then(function(res) {
+        if (loader) loader.close();
+        if (btn) btn.disabled = false;
+
+        if (!res || res.ok === false || !Array.isArray(res.items)) {
+          showToast("Test All BELT ล้มเหลว", "err", (res && res.error) || "ไม่สามารถดึงข้อมูลได้");
+          return;
+        }
+
+        if (res.statusData && typeof render === "function") {
+          window.__LAST_DATA__ = res.statusData;
+          try { writeGasCache_("status_all", res.statusData); } catch (_) {}
+          if (typeof clearMapDotStateCache_ === "function") clearMapDotStateCache_();
+          if (__PAGE_MODE__ === "BELT") {
+            if (typeof updateMapDots_ === "function") updateMapDots_(res.statusData);
+            if (typeof updatePosCards_ === "function") updatePosCards_(res.statusData);
+          }
+          if (typeof updateGlobalLeftAlarms_ === "function") updateGlobalLeftAlarms_();
+        }
+
+        var sum = res.summary || { total: res.items.length, active: 0, stale: 0, error: 0 };
+        var rowsHtml = res.items.map(function(it) {
+          var st = it.state || "NORMAL";
+          var stColor = "#1fd27a";
+          var stBadgeBg = "rgba(31,210,122,0.16)";
+
+          if (st === "ALERT") {
+            stColor = "#ff3b30";
+            stBadgeBg = "rgba(255,59,48,0.22)";
+          } else if (st === "ACK") {
+            stColor = "#00e0ff";
+            stBadgeBg = "rgba(0,224,255,0.16)";
+          } else if (st === "STALE") {
+            stColor = "#ff9f0a";
+            stBadgeBg = "rgba(255,159,10,0.18)";
+          } else if (st === "ERROR") {
+            stColor = "#ff3b30";
+            stBadgeBg = "rgba(255,59,48,0.22)";
+          }
+
+          var runTxt = (it.run === 1) ? "RUN 1" : "STOP 0";
+          var runColor = (it.run === 1) ? "#1fd27a" : "#9fb2c9";
+
+          return '<tr>' +
+            '<td class="mono" style="font-weight:900;">' + esc(it.belt || "-") + '</td>' +
+            '<td class="mono">' + esc(it.group || "-") + '</td>' +
+            '<td class="mono" style="text-align:center; font-weight:900; color:' + runColor + ';">' + esc(runTxt) + '</td>' +
+            '<td class="mono" style="text-align:center;"><span style="display:inline-block; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:900; color:' + stColor + '; background:' + stBadgeBg + ';">' + esc(st) + '</span></td>' +
+            '<td style="max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + esc(it.msg || "") + '">' + esc(it.msg || "-") + '</td>' +
+          '</tr>';
+        }).join("");
+
+        Swal.fire({
+          title: "⛓️ ผลทดสอบสายพาน BELT ทุกจุด (" + sum.total + " เส้น)",
+          width: 760,
+          html:
+            '<div style="text-align:left; font-size:12px;">' +
+              '<div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:10px; font-family:ui-monospace,monospace;">' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(31,210,122,0.12); border:1px solid rgba(31,210,122,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#1fd27a;">' + sum.active + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">ค่าขึ้น / ปกติ-ALERT (ACTIVE)</div>' +
+                '</div>' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(255,159,10,0.12); border:1px solid rgba(255,159,10,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#ff9f0a;">' + sum.stale + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">OFFLINE / STALE (&gt;60m)</div>' +
+                '</div>' +
+                '<div style="padding:8px; border-radius:8px; background:rgba(255,59,48,0.12); border:1px solid rgba(255,59,48,0.35); text-align:center;">' +
+                  '<div style="font-size:18px; font-weight:900; color:#ff3b30;">' + sum.error + '</div>' +
+                  '<div style="font-size:10px; opacity:.85;">READ ERROR</div>' +
+                '</div>' +
+              '</div>' +
+              '<div style="max-height:340px; overflow:auto; border:1px solid rgba(255,255,255,0.12); border-radius:8px;">' +
+                '<table style="width:100%; border-collapse:collapse; font-size:11px;">' +
+                  '<thead><tr>' +
+                    '<th>BELT</th><th>CM</th><th style="text-align:center;">RUN</th><th style="text-align:center;">สถานะ</th><th>รายละเอียด / Alarm</th>' +
+                  '</tr></thead>' +
+                  '<tbody>' + (rowsHtml || '<tr><td colspan="5" style="text-align:center;">ไม่มีข้อมูล</td></tr>') + '</tbody>' +
+                '</table>' +
+              '</div>' +
+              '<div style="margin-top:6px; font-size:10.5px; opacity:.75; font-family:ui-monospace,monospace;">ตรวจเมื่อ: ' + esc(res.testedAt || "-") + ' • เกณฑ์ STALE: ไม่มีการอัปเดตเกิน 60 นาที</div>' +
+            '</div>',
+          confirmButtonText: "ปิด"
+        });
+      })
+      .catch(function(err) {
+        if (loader) loader.close();
+        if (btn) btn.disabled = false;
+        showToast("Test All BELT ล้มเหลว", "err", String(err));
+      });
+  }
+
+  function runSheetConnectionTest_(sheetIdInputId, sheetNameInputId, modeValue, resultBoxId, btnId) {
+    var sheetInp = document.getElementById(sheetIdInputId);
+    var tabInp = document.getElementById(sheetNameInputId);
+    var resBox = document.getElementById(resultBoxId);
+    var btn = document.getElementById(btnId);
+    if (!sheetInp || !resBox) return;
+
+    var cleanId = extractSheetId_(sheetInp.value);
+    if (!cleanId) {
+      resBox.style.display = "block";
+      resBox.style.borderColor = "#ff9f0a";
+      resBox.style.color = "#ff9f0a";
+      resBox.innerHTML = "⚠️ กรุณาวาง Google Sheet ID หรือ URL ก่อนทดสอบ";
+      return;
+    }
+    sheetInp.value = cleanId;
+    var tabName = tabInp ? tabInp.value.trim() : "";
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ กำลังตรวจ...";
+    }
+    resBox.style.display = "block";
+    resBox.style.borderColor = "rgba(0,224,255,0.45)";
+    resBox.style.color = "#9fb2c9";
+    resBox.innerHTML = "กำลังเชื่อมต่อและดึงตัวอย่างข้อมูลจาก Google Sheets...";
+
+    callGasAPI('testSheetConnection', { sheetId: cleanId, sheetName: tabName, mode: modeValue }, 'GET', null, { cancelPrevious: false })
+      .then(function(res) {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "🔍 ทดสอบ Sheet";
+        }
+        if (!res || res.ok === false) {
+          resBox.style.borderColor = "#ff3b30";
+          resBox.style.color = "#ff6b63";
+          var errHtml = "❌ " + esc((res && res.error) || "เชื่อมต่อไม่สำเร็จ");
+          if (res && Array.isArray(res.availableSheets) && res.availableSheets.length) {
+            errHtml += '<div style="margin-top:4px; color:#dbe7f5;">แท็บที่มีในไฟล์: ' +
+              res.availableSheets.map(function(t) {
+                return '<button type="button" class="rBtn rBtnMini" style="margin:2px; padding:2px 6px;" onclick="document.getElementById(\'' + sheetNameInputId + '\').value=\'' + esc(t) + '\'">' + esc(t) + '</button>';
+              }).join(" ") + '</div>';
+          }
+          resBox.innerHTML = errHtml;
+          return;
+        }
+
+        if (tabInp && !tabInp.value.trim() && res.sheetName) {
+          tabInp.value = res.sheetName;
+        }
+
+        resBox.style.borderColor = "#1fd27a";
+        resBox.style.color = "#1fd27a";
+        var tabsHtml = "";
+        if (Array.isArray(res.availableSheets) && res.availableSheets.length > 1) {
+          tabsHtml = '<div style="margin-top:4px; color:#9fb2c9; font-size:11px;">เลือกแท็บอื่น: ' +
+            res.availableSheets.map(function(t) {
+              return '<button type="button" class="rBtn rBtnMini" style="margin:1px 2px; padding:2px 6px;" onclick="document.getElementById(\'' + sheetNameInputId + '\').value=\'' + esc(t) + '\'">' + esc(t) + '</button>';
+            }).join("") + '</div>';
+        }
+
+        resBox.innerHTML =
+          '<div>✅ <b>ไฟล์:</b> ' + esc(res.fileName || "-") + ' (แท็บ: <b>' + esc(res.sheetName || "-") + '</b> • ' + (res.totalRows || 0) + ' แถว)</div>' +
+          '<div style="color:#dbe7f5; margin-top:3px;">📊 ' + esc(res.preview || "-") + '</div>' +
+          tabsHtml;
+      })
+      .catch(function(err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "🔍 ทดสอบ Sheet";
+        }
+        resBox.style.borderColor = "#ff3b30";
+        resBox.style.color = "#ff6b63";
+        resBox.innerHTML = "❌ Network Error: " + esc(String(err));
+      });
   }
 
   function getPointsInCurrentMode_() {
@@ -3808,12 +4196,19 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           ) +
           '<div>' +
             '<label style="font-weight:bold; display:block; margin-bottom:4px;">Google Sheet ID (หรือวางลิงก์ Sheet ใหม่)</label>' +
-            '<input id="editPosSheetId" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="วาง Sheet ID หรือ URL เต็ม" value="' + esc(currentPt.sheetId || "") + '">' +
+            '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' +
+              '<input id="editPosSheetId" type="text" class="swal2-input" style="margin:0; flex:1; min-width:170px; height:38px; font-size:13px;" placeholder="วาง Sheet ID หรือ URL เต็ม" value="' + esc(currentPt.sheetId || "") + '">' +
+              '<button type="button" id="btnTestEditSheet" class="rBtn primary" style="height:38px; padding:0 10px; font-size:12px;">🔍 ทดสอบ Sheet</button>' +
+              (mode === "PM10"
+                ? '<button type="button" id="btnTestEditPm10" class="rBtn" style="height:38px; padding:0 10px; font-size:12px; background:rgba(179,139,255,0.22); border-color:#b38bff; color:#d8c4ff;">🧪 Test PM10</button>'
+                : '') +
+            '</div>' +
           '</div>' +
           '<div>' +
             '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อแท็บชีต (Sheet Tab Name) <span style="opacity:.65;font-weight:normal;">(เว้นว่าง = ใช้แท็บแรกอัตโนมัติ)</span></label>' +
             '<input id="editPosSheetName" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เช่น ชีต1 / Sheet1 / Log" value="' + esc(currentPt.sheetName || "") + '">' +
           '</div>' +
+          '<div id="editTestResultBox" style="display:none; padding:8px 10px; border-radius:8px; border:1px solid rgba(0,224,255,0.4); background:rgba(0,0,0,0.28); font-family:ui-monospace,monospace; font-size:11.5px; line-height:1.4;"></div>' +
           '<div style="border-top:1px dashed rgba(255,255,255,0.18); padding-top:10px; margin-top:2px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
             '<span id="editPosCoordTxt" style="font-size:11px; opacity:0.75;">พิกัด: ' + currentPt.lat + ', ' + currentPt.lng + '</span>' +
             '<button type="button" id="btnDeleteThisPos" class="rBtn danger" style="padding:6px 12px; font-size:12px;">🗑️ ลบจุด POS นี้</button>' +
@@ -3826,6 +4221,29 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       didOpen: function() {
         var sel = document.getElementById("editPosSelect");
         var delBtn = document.getElementById("btnDeleteThisPos");
+        var testBtn = document.getElementById("btnTestEditSheet");
+        var testPmBtn = document.getElementById("btnTestEditPm10");
+        var resBox = document.getElementById("editTestResultBox");
+
+        if (testBtn) {
+          testBtn.addEventListener("click", function() {
+            runSheetConnectionTest_("editPosSheetId", "editPosSheetName", mode, "editTestResultBox", "btnTestEditSheet");
+          });
+        }
+
+        if (testPmBtn) {
+          testPmBtn.addEventListener("click", function() {
+            var locEl = document.getElementById("editPosLoc");
+            runPm10ReadingTest_({
+              pos: currentPt.pos,
+              sheetId: document.getElementById("editPosSheetId").value,
+              sheetName: document.getElementById("editPosSheetName").value,
+              location: (locEl && locEl.value.trim()) || currentPt.location || ("POS " + currentPt.pos),
+              resultBoxId: "editTestResultBox",
+              btnId: "btnTestEditPm10"
+            });
+          });
+        }
 
         sel.addEventListener("change", function() {
           var chosenPos = Number(sel.value);
@@ -3843,6 +4261,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           document.getElementById("editPosSheetId").value = found.sheetId || "";
           document.getElementById("editPosSheetName").value = found.sheetName || "";
           document.getElementById("editPosCoordTxt").textContent = "พิกัด: " + found.lat + ", " + found.lng;
+          if (resBox) resBox.style.display = "none";
         });
 
         if (delBtn) {
@@ -3942,12 +4361,17 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           '</div>' +
           '<div>' +
             '<label style="font-weight:bold; display:block; margin-bottom:4px;">Google Sheet ID (หรือวางลิงก์ Sheet)</label>' +
-            '<input id="addPosSheetId" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เช่น 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms">' +
+            '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' +
+              '<input id="addPosSheetId" type="text" class="swal2-input" style="margin:0; flex:1; min-width:170px; height:38px; font-size:13px;" placeholder="เช่น 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms">' +
+              '<button type="button" id="btnTestAddSheet" class="rBtn primary" style="height:38px; padding:0 10px; font-size:12px;">🔍 ทดสอบ Sheet</button>' +
+              '<button type="button" id="btnTestAddPm10" style="display:' + (defaultMode === "PM10" ? "inline-flex" : "none") + '; align-items:center; height:38px; padding:0 10px; font-size:12px; background:rgba(179,139,255,0.22); border-color:#b38bff; color:#d8c4ff;" class="rBtn">🧪 Test PM10</button>' +
+            '</div>' +
           '</div>' +
           '<div>' +
             '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อแท็บชีต (Sheet Tab Name) <span style="opacity:.65;font-weight:normal;">(เว้นว่าง = ใช้แท็บแรกอัตโนมัติ)</span></label>' +
             '<input id="addPosSheetName" type="text" class="swal2-input" style="margin:0; width:100%; height:38px; font-size:13px;" placeholder="เช่น ชีต1 / Sheet1 / Log">' +
           '</div>' +
+          '<div id="addTestResultBox" style="display:none; padding:8px 10px; border-radius:8px; border:1px solid rgba(0,224,255,0.4); background:rgba(0,0,0,0.28); font-family:ui-monospace,monospace; font-size:11.5px; line-height:1.4;"></div>' +
         '</div>',
       showCancelButton: true,
       confirmButtonText: "📍 วางจุดบนแผนที่",
@@ -3959,6 +4383,29 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
         var locWrap = document.getElementById("addPosLocWrap");
         var groupWrap = document.getElementById("addPosGroupWrap");
         var beltsWrap = document.getElementById("addPosBeltsWrap");
+        var testBtn = document.getElementById("btnTestAddSheet");
+        var testPmBtn = document.getElementById("btnTestAddPm10");
+        var resBox = document.getElementById("addTestResultBox");
+
+        if (testBtn) {
+          testBtn.addEventListener("click", function() {
+            runSheetConnectionTest_("addPosSheetId", "addPosSheetName", modeSel.value, "addTestResultBox", "btnTestAddSheet");
+          });
+        }
+
+        if (testPmBtn) {
+          testPmBtn.addEventListener("click", function() {
+            var locEl = document.getElementById("addPosLoc");
+            runPm10ReadingTest_({
+              pos: posInp.value,
+              sheetId: document.getElementById("addPosSheetId").value,
+              sheetName: document.getElementById("addPosSheetName").value,
+              location: (locEl && locEl.value.trim()) || ("POS " + posInp.value),
+              resultBoxId: "addTestResultBox",
+              btnId: "btnTestAddPm10"
+            });
+          });
+        }
 
         modeSel.addEventListener("change", function() {
           var m = modeSel.value;
@@ -3966,6 +4413,8 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
           locWrap.style.display = (m === "PM10") ? "block" : "none";
           groupWrap.style.display = (m === "BELT") ? "block" : "none";
           beltsWrap.style.display = (m === "BELT") ? "block" : "none";
+          if (testPmBtn) testPmBtn.style.display = (m === "PM10") ? "inline-flex" : "none";
+          if (resBox) resBox.style.display = "none";
         });
       },
       preConfirm: function() {
@@ -4215,6 +4664,67 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     p.__card.addEventListener("touchstart", startCardDrag_, { passive: false });
   }
 
+  function rebuildAllMapPoints_(newPoints) {
+    if (typeof map !== "undefined" && map) {
+      for (var i = 0; i < MAP_POINTS.length; i++) {
+        var oldP = MAP_POINTS[i];
+        if (oldP && oldP.__marker) {
+          try { map.removeLayer(oldP.__marker); } catch (_) {}
+        }
+      }
+      map.__markerWrappers = [];
+    }
+
+    __SELECTED_EDIT_POINT__ = null;
+    MAP_POINTS = Array.isArray(newPoints) ? newPoints : [];
+    mapCoords = {};
+
+    for (var j = 0; j < MAP_POINTS.length; j++) {
+      var pt = MAP_POINTS[j];
+      mapCoords[pt.pos] = { lat: pt.lat, lng: pt.lng };
+      if (typeof window.createMapPointMarker_ === "function" && typeof map !== "undefined" && map) {
+        window.createMapPointMarker_(pt);
+      }
+    }
+
+    setEditMode(true);
+
+    if (__PAGE_MODE__ === "PM10") {
+      if (typeof updateMapDots_PM10_ === "function") updateMapDots_PM10_();
+      if (typeof updatePosCards_PM10_ === "function") updatePosCards_PM10_();
+      if (typeof fetchPm10SnapshotAll_ === "function") fetchPm10SnapshotAll_();
+    } else if (window.__LAST_DATA__) {
+      if (typeof updateMapDots_ === "function") updateMapDots_(window.__LAST_DATA__);
+      if (typeof updatePosCards_ === "function") updatePosCards_(window.__LAST_DATA__);
+    }
+  }
+
+  function reloadPointsFromSheet_() {
+    try {
+      localStorage.removeItem("scada_gas_cache_v1_map_points");
+      localStorage.removeItem("scada_gas_cache_v1_status_all");
+      localStorage.removeItem("scada_gas_cache_v1_pm10_snapshot_all");
+    } catch (_) {}
+
+    var loader = makeDelayedLoader(150, "กำลังรีเฟรชข้อมูล POS...", "ดึงข้อมูลล่าสุดจาก Google Sheets");
+    callGasAPI('getMapPointsData', {}, 'GET', null, { cancelPrevious: false })
+      .then(function(points) {
+        loader.close();
+        if (!Array.isArray(points)) {
+          showToast("รีเฟรชไม่สำเร็จ", "err", (points && points.error) || "ข้อมูลไม่ถูกต้อง");
+          return;
+        }
+        writeGasCache_("map_points", points);
+        rebuildAllMapPoints_(points);
+        if (typeof fetchStatus === "function") fetchStatus();
+        showToast("รีเฟรชข้อมูล POS สำเร็จ!", "ok", "โหลดแล้ว " + points.length + " จุด");
+      })
+      .catch(function(err) {
+        loader.close();
+        showToast("รีเฟรชไม่สำเร็จ", "err", String(err));
+      });
+  }
+
   var origShowPosCards = window.showPosCards_;
   window.showPosCards_ = function(pos, anchorEl) {
     if (__EDIT_LAYOUT_MODE__) return;
@@ -4248,6 +4758,40 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
   document.getElementById("barDeletePosBtn").addEventListener("click", function(e) {
     e.stopPropagation();
     openDeletePosModal_(__SELECTED_EDIT_POINT__);
+  });
+
+  document.getElementById("barTestPm10Btn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    var target = __SELECTED_EDIT_POINT__;
+    if (!target) {
+      var pmList = MAP_POINTS.filter(function(pt) { return pt && pt.modes && pt.modes.includes("PM10"); });
+      target = pmList[0] || null;
+    }
+    if (!target) {
+      showToast("ไม่พบจุด PM10 สำหรับทดสอบ", "warn");
+      return;
+    }
+    runPm10ReadingTest_({
+      pos: target.pos,
+      sheetId: target.sheetId || "",
+      sheetName: target.sheetName || "",
+      location: target.location || ("POS " + target.pos)
+    });
+  });
+
+  document.getElementById("barTestAllPm10Btn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    runAllPm10ReadingsTest_();
+  });
+
+  document.getElementById("barTestAllBeltBtn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    runAllBeltReadingsTest_();
+  });
+
+  document.getElementById("barReloadSheetBtn").addEventListener("click", function(e) {
+    e.stopPropagation();
+    reloadPointsFromSheet_();
   });
 
   document.getElementById("exitLayoutBtn").addEventListener("click", function() {
