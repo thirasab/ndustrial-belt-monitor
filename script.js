@@ -729,7 +729,6 @@ function syncIframesForMode_(mode) {
       ifr.setAttribute("data-src", targetSrc);
     }
 
-    // โหลดครั้งแรกเมื่อเข้าโหมดนั้น แล้วคงไว้เพื่อลด RAM leak และรักษาการเชื่อมต่อ
     if (mode === pairs[i].modeKey && targetSrc && ifr.getAttribute("src") !== targetSrc) {
       ifr.setAttribute("src", targetSrc);
     }
@@ -2854,7 +2853,7 @@ window.addEventListener("resize", function() {
 })();
 
 // =========================================================
-// 17. REPORT LOGIC (AUTO-COMPRESS 1600px @ 0.82 & ORIGINAL =s0)
+// 17. REPORT LOGIC (BATCH UPLOAD + AUTO-COMPRESS 1600px @ 0.82)
 // =========================================================
 const DELETE_PASSWORD="1234";
 
@@ -3103,6 +3102,7 @@ function setFormFromRow_(row){
 }
 
 async function reportSave_(){
+  var saveBtn = $id("r_saveBtn");
   try{
     var op=(typeof getOperator==="function")?(getOperator()||{name:"",shift:""}):{name:"",shift:""};
     var checkStr=($id("r_checkTime")&&$id("r_checkTime").value)?$id("r_checkTime").value:"";
@@ -3123,56 +3123,64 @@ async function reportSave_(){
     }
     if(fileArr.length>4){showToast("Too many images","warn","เลือกได้สูงสุด 4 รูป");return;}
 
+    if(__REPORT_EDIT_ID__){
+      const pwResult = await Swal.fire({
+        title:"Confirm edit",text:"Enter password to save changes",input:"password",inputPlaceholder:"Password",
+        inputAttributes:{autocapitalize:"off",autocorrect:"off"},showCancelButton:true,confirmButtonText:"Save",cancelButtonText:"Cancel",
+        confirmButtonColor:"#3085d6",reverseButtons:true,
+        preConfirm:(pw)=>{if((pw||"").trim()!==DELETE_PASSWORD){Swal.showValidationMessage("Wrong password");return false;}return true;}
+      });
+      if(!pwResult.isConfirmed) return;
+    }
+
+    if(saveBtn) saveBtn.disabled = true;
+
     var imgUrls=null;
     if(fileArr.length){
-      imgUrls={}; setUploadProgress_(0,true);
-      for(let i=0;i<fileArr.length;i++){
-        setUploadProgress_(Math.round(((i)/fileArr.length)*100),true);
-        try{
-          const meta=await fileToBase64_(fileArr[i]);
-          const res = await callGasAPI('uploadReportImage', {}, 'POST', meta, { cancelPrevious: false });
-          if(!res||res.ok===false) throw new Error((res&&res.error)?res.error:"upload error");
-          imgUrls["img"+(i+1)]=toDriveImgUrl_(res.viewUrl||res.fileId||"");
-        }catch(e){
-          setUploadProgress_(0,false);
-          showToast("Upload failed","err","File "+(i+1)+": "+String(e));
-          return;
-        }
+      setUploadProgress_(15,true);
+      try{
+        const metas = await Promise.all(fileArr.map(function(f){ return fileToBase64_(f); }));
+        setUploadProgress_(55,true);
+        const upRes = await callGasAPI('uploadReportImagesBatch', {}, 'POST', { images: metas }, { cancelPrevious: false });
+        if(!upRes||upRes.ok===false||!upRes.images) throw new Error((upRes&&upRes.error)?upRes.error:"Batch upload error");
+        imgUrls = {};
+        ["img1","img2","img3","img4"].forEach(function(k){
+          if(upRes.images[k]) imgUrls[k] = toDriveImgUrl_(upRes.images[k]);
+        });
+        setUploadProgress_(100,true);
+        setTimeout(function(){setUploadProgress_(0,false);},700);
+      }catch(e){
+        setUploadProgress_(0,false);
+        if(saveBtn) saveBtn.disabled = false;
+        showToast("Upload failed","err",String(e));
+        return;
       }
-      setUploadProgress_(100,true);
-      setTimeout(function(){setUploadProgress_(0,false);},800);
     }
 
     var payload={id:__REPORT_EDIT_ID__||"",checkTimeMs:checkMs,code:code,detail:detail,images:imgUrls,operator:op.name||"",shift:op.shift||""};
-    if(!__REPORT_EDIT_ID__){
-      var saveLoader=makeDelayedLoader(350,"Saving…","Please wait");
-      callGasAPI('reportCreate', {}, 'POST', payload, { cancelPrevious: false })
-        .then(res => {
-          saveLoader.close();
-          if(!res||res.ok===false){showToast("Create failed","err",(res&&res.error)?res.error:"unknown");return;}
-          showToast("Saved","ok",res.id||"");clearReportForm_();reportCloseForm_();reportRefresh_();
-        })
-        .catch(err => { saveLoader.close();showToast("Create failed","err",String(err)); });
-      return;
-    }
+    var actionName = __REPORT_EDIT_ID__ ? 'reportUpdate' : 'reportCreate';
+    var loaderTitle = __REPORT_EDIT_ID__ ? "Updating…" : "Saving…";
+    var saveLoader=makeDelayedLoader(350,loaderTitle,"Please wait");
 
-    Swal.fire({
-      title:"Confirm edit",text:"Enter password to save changes",input:"password",inputPlaceholder:"Password",
-      inputAttributes:{autocapitalize:"off",autocorrect:"off"},showCancelButton:true,confirmButtonText:"Save",cancelButtonText:"Cancel",
-      confirmButtonColor:"#3085d6",reverseButtons:true,
-      preConfirm:(pw)=>{if((pw||"").trim()!==DELETE_PASSWORD){Swal.showValidationMessage("Wrong password");return false;}return true;}
-    }).then((result)=>{
-      if(!result.isConfirmed) return;
-      var upLoader=makeDelayedLoader(350,"Updating…","Please wait");
-      callGasAPI('reportUpdate', {}, 'POST', payload, { cancelPrevious: false })
-        .then(res => {
-          upLoader.close();
-          if(!res||res.ok===false){showToast("Update failed","err",(res&&res.error)?res.error:"unknown");return;}
-          showToast("Updated","ok",__REPORT_EDIT_ID__);clearReportForm_();reportCloseForm_();reportRefresh_();
-        })
-        .catch(err => { upLoader.close();showToast("Update failed","err",String(err)); });
-    });
-  }catch(ex){showToast("Save crashed","err",String(ex));}
+    try{
+      const res = await callGasAPI(actionName, {}, 'POST', payload, { cancelPrevious: false });
+      saveLoader.close();
+      if(!res||res.ok===false){
+        showToast(__REPORT_EDIT_ID__?"Update failed":"Create failed","err",(res&&res.error)?res.error:"unknown");
+        return;
+      }
+      showToast(__REPORT_EDIT_ID__?"Updated":"Saved","ok",__REPORT_EDIT_ID__||res.id||"");
+      clearReportForm_();reportCloseForm_();reportRefresh_();
+    }catch(err){
+      saveLoader.close();
+      showToast(__REPORT_EDIT_ID__?"Update failed":"Create failed","err",String(err));
+    }finally{
+      if(saveBtn) saveBtn.disabled = false;
+    }
+  }catch(ex){
+    if(saveBtn) saveBtn.disabled = false;
+    showToast("Save crashed","err",String(ex));
+  }
 }
 
 function reportDelete_(){
@@ -3559,6 +3567,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
   resetIdleTimer();
 })();
+
 // =========================================================
 // 21. DRAG & DROP LAYOUT EDITOR + ADD / EDIT / DELETE POS
 // =========================================================
@@ -3665,7 +3674,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }
   }
 
-  // ลบจุด POS (เลือกจุดจาก Dropdown ได้ หรือรับจุดที่คลิกมาโดยตรง)
   function openDeletePosModal_(preselectedPoint) {
     var list = getPointsInCurrentMode_();
     if (!list.length) {
@@ -3753,7 +3761,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     });
   }
 
-  // แก้ไขจุด POS (เปลี่ยนจุดจาก Dropdown ได้ หรือรับจุดที่คลิกมาโดยตรง)
   function openEditPosModal_(preselectedPoint) {
     var list = getPointsInCurrentMode_();
     if (!list.length) {
@@ -4097,7 +4104,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       return { x: ev.clientX, y: ev.clientY };
     }
 
-    // ดักจับการคลิกในโหมด Edit (Capture Phase เพื่อป้องกันไม่ให้เด้งเปิดกราฟ PM10/History)
     function onEditClick_(e) {
       if (!__EDIT_LAYOUT_MODE__) return;
       e.preventDefault();
@@ -4111,7 +4117,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     p.__el.addEventListener("click", onEditClick_, true);
     p.__card.addEventListener("click", onEditClick_, true);
 
-    // ลากจุด POS (Mouse & Touch)
     function startDotDrag_(e) {
       if (!__EDIT_LAYOUT_MODE__) return;
       e.preventDefault();
@@ -4159,7 +4164,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     p.__el.addEventListener("mousedown", startDotDrag_);
     p.__el.addEventListener("touchstart", startDotDrag_, { passive: false });
 
-    // ลากกล่อง Card (Mouse & Touch)
     function startCardDrag_(e) {
       if (!__EDIT_LAYOUT_MODE__) return;
       e.preventDefault();
@@ -4346,6 +4350,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }
   });
 })();
+
 // =========================================================
 // 22. BAG FILTER PURGE AIR PRESSURE (MQTT + COLLAPSE + ALARM <4 BAR)
 // =========================================================
@@ -4442,7 +4447,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
     window.__PURGE_LOW_ALARMS__ = lowAlarms;
 
-    // แสดง Toast รวมทุกจุดที่ตก < 4.0 Bar ในรอบเดียวกันไว้ในกล่องเดียว
     if (lowAlarms.length > 0 && typeof showToast === "function") {
       const canShowGroupToast =
         hasNewlyTriggeredAlarm ||
@@ -4466,7 +4470,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       }
     }
 
-    // กางกล่องออกอัตโนมัติทันทีเมื่อมีความดันลม < 4.0 Bar แม้จะพับเก็บหรืออยู่ในโหมด Dashboard
     if (lowAlarms.length > 0 && (__PURGE_COLLAPSED__ || hasNewlyTriggeredAlarm)) {
       __PURGE_COLLAPSED__ = false;
       applyPurgeCollapseState_();
