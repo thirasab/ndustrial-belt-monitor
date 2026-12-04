@@ -59,6 +59,7 @@
       <button class="btn modeBtn pmBtn" id="modePm10Btn">PM10</button>
       <button class="btn modeBtn vibBtn" id="modeVibDashBtn" style="background-color: #0284c7; border-color: #0369a1; color: #fff;">Vib Dashboard</button>
       <button class="btn modeBtn" id="modeAiBtn" style="background-color: #0d9488; border-color: #0f766e; color: #fff; font-weight: 1000;">Noise Sensor</button>
+      <button class="btn modeBtn windyBtn" id="modeWindyBtn">🌦️ Weather</button>
 
       <button class="btn" id="autoSwitchBtn" style="font-weight: 1000; letter-spacing: .3px;">⏸ Auto: OFF</button>
 
@@ -101,6 +102,7 @@
         <button class="btn modeBtn pmBtn" id="modePm10Btn2">PM10</button>
         <button class="btn modeBtn vibBtn" id="modeVibDashBtn2" style="background-color: #0284c7; border-color: #0369a1; color: #fff;">Vib Dashboard</button>
         <button class="btn modeBtn" id="modeAiBtn2" style="background-color: #0d9488; border-color: #0f766e; color: #fff; font-weight: 1000;">Noise Sensor</button>
+        <button class="btn modeBtn windyBtn" id="modeWindyBtn2" style="grid-column: span 2;">🌦️ Weather (Windy)</button>
       </div>
 
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
@@ -160,6 +162,24 @@
       </div>
       <div class="iframeWrap">
         <iframe data-src="https://thirasab.github.io/vibration-dashboard/" loading="lazy"></iframe>
+      </div>
+    </div>
+
+    <!-- WINDY WEATHER SECTION -->
+    <div class="section" id="windySection" style="display: none;">
+      <div class="secHead">
+        <div class="secTitle">
+          <span class="dot ok"></span>
+          <span id="windyTitle">Weather Radar • พยากรณ์อากาศ & เรดาร์ฝน (Windy)</span>
+        </div>
+        <div class="secMeta mono">Live Radar • อ.บางขัน จ.นครศรีธรรมราช</div>
+      </div>
+      <div class="iframeWrap">
+        <iframe
+          data-src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=km/h&zoom=10&overlay=radar&product=radar&level=surface&lat=8.1025&lon=99.6845&detailLat=8.1025&detailLon=99.6845&detail=true&marker=true&message=true"
+          loading="lazy"
+          frameborder="0">
+        </iframe>
       </div>
     </div>
   </div>
