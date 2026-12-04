@@ -706,16 +706,19 @@ function buildAiRows_(data){
 }
 
 function setSectionVisibility_(){
-  var mapSec=$id("mapSection"), aiSec=$id("aiSection"), dashSec=$id("vibDashboardSection");
-  if(mapSec) mapSec.style.display=(__PAGE_MODE__==="AI" || __PAGE_MODE__==="VIB_DASH")?"none":"flex";
+  var mapSec=$id("mapSection"), aiSec=$id("aiSection"), dashSec=$id("vibDashboardSection"), windySec=$id("windySection");
+  var isExternalMode = (__PAGE_MODE__==="AI" || __PAGE_MODE__==="VIB_DASH" || __PAGE_MODE__==="WINDY");
+  if(mapSec) mapSec.style.display = isExternalMode ? "none" : "flex";
   if(aiSec) aiSec.classList.toggle("open", __PAGE_MODE__==="AI");
-  if(dashSec) dashSec.style.display=(__PAGE_MODE__==="VIB_DASH")?"flex":"none";
+  if(dashSec) dashSec.style.display = (__PAGE_MODE__==="VIB_DASH") ? "flex" : "none";
+  if(windySec) windySec.style.display = (__PAGE_MODE__==="WINDY") ? "flex" : "none";
 }
 
 function syncIframesForMode_(mode) {
   var pairs = [
     { modeKey: "AI", sectionId: "aiSection" },
-    { modeKey: "VIB_DASH", sectionId: "vibDashboardSection" }
+    { modeKey: "VIB_DASH", sectionId: "vibDashboardSection" },
+    { modeKey: "WINDY", sectionId: "windySection" }
   ];
 
   for (var i = 0; i < pairs.length; i++) {
@@ -2447,6 +2450,7 @@ function render(data){
 function setModeButtons_(){
   var b1=$id("modeBeltBtn"),b2=$id("modePm10Btn"),b3=$id("modeBeltBtn2"),b4=$id("modePm10Btn2"),b5=$id("modeAiBtn"),b6=$id("modeAiBtn2");
   var b9=$id("modeVibDashBtn"), b10=$id("modeVibDashBtn2");
+  var b11=$id("modeWindyBtn"), b12=$id("modeWindyBtn2");
 
   if(b1) b1.classList.toggle("primary",__PAGE_MODE__==="BELT");
   if(b2) b2.classList.toggle("primary",__PAGE_MODE__==="PM10");
@@ -2457,6 +2461,8 @@ function setModeButtons_(){
 
   if(b9) b9.classList.toggle("primary",__PAGE_MODE__==="VIB_DASH");
   if(b10) b10.classList.toggle("primary",__PAGE_MODE__==="VIB_DASH");
+  if(b11) b11.classList.toggle("primary",__PAGE_MODE__==="WINDY");
+  if(b12) b12.classList.toggle("primary",__PAGE_MODE__==="WINDY");
 }
 
 function setLegendForMode_(){
@@ -2465,11 +2471,13 @@ function setLegendForMode_(){
     setText("mapTitle","Plant Map • PM10 (µg/m³)");
     setText("mapHint","Click dot/card to open PM10");
   }else if(__PAGE_MODE__==="AI"){
-   setHTML("legendPill",'<span class="lg pmok">NOISE SENSOR</span>');
+    setHTML("legendPill",'<span class="lg pmok">NOISE SENSOR</span>');
   }else if(__PAGE_MODE__==="VIB_DASH"){
     setHTML("legendPill",'<span class="lg pmok">DASHBOARD</span>');
     setText("mapTitle","External Dashboard");
     setText("mapHint","Vibration Gear-Motor Live Dashboard");
+  }else if(__PAGE_MODE__==="WINDY"){
+    setHTML("legendPill",'<span class="lg pmok">WEATHER RADAR</span>');
   }else{
     setHTML("legendPill",'<span class="lg open">OPEN</span> • <span class="lg stuck">STUCK</span> • <span class="lg stale">STALE</span>');
     setText("mapTitle","Plant Map • หัวสายพานชำรุด Check Points");
@@ -2490,7 +2498,7 @@ function setPageMode(mode){
   clearMapDotStateCache_();
 
   if (typeof map !== 'undefined' && map) {
-    var isNewMapVisible = (mode !== "AI" && mode !== "VIB_DASH");
+    var isNewMapVisible = (mode !== "AI" && mode !== "VIB_DASH" && mode !== "WINDY");
 
     var syncTvMapView_ = function() {
       if (!isNewMapVisible) return;
@@ -2545,6 +2553,9 @@ function setPageMode(mode){
   } else if(mode === "VIB_DASH"){
     setText("title", "Monitor");
     setText("subtitle", "Vibration Dashboard");
+  } else if(mode === "WINDY"){
+    setText("title", "Monitor");
+    setText("subtitle", "Windy Weather Radar");
   } else {
     if(window.__LAST_DATA__){
       setText("title", window.__LAST_DATA__.title || "Monitor");
@@ -2632,7 +2643,7 @@ function autoSwitchTick_(){
 
   if(__AUTO_SWITCH_REMAINING__ <= 0){
     __AUTO_SWITCH_REMAINING__ = AUTO_SWITCH_SEC;
-    var seq=["BELT","PM10","VIB_DASH","AI"];
+    var seq=["BELT","PM10","VIB_DASH","AI","WINDY"];
     var idx=seq.indexOf(__PAGE_MODE__);
     if(idx<0) idx=0;
     setPageMode(seq[(idx+1)%seq.length]);
@@ -2660,6 +2671,7 @@ function setAutoSwitchEnabled_(on){
   ["modePm10Btn","modePm10Btn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setPageMode("PM10");});});
   ["modeAiBtn","modeAiBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setPageMode("AI");});});
   ["modeVibDashBtn","modeVibDashBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setPageMode("VIB_DASH");});});
+  ["modeWindyBtn","modeWindyBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setPageMode("WINDY");});});
   ["autoSwitchBtn","autoSwitchBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setAutoSwitchEnabled_(!__AUTO_SWITCH_ENABLED__);});});
 })();
 // =========================================================
@@ -4894,7 +4906,6 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }
   });
 })();
-
 // =========================================================
 // 22. BAG FILTER PURGE AIR PRESSURE (MQTT + COLLAPSE + ALARM <4 BAR)
 // =========================================================
@@ -5142,7 +5153,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       if (hasLowAlarm) {
         __PURGE_COLLAPSED__ = false;
       } else {
-        __PURGE_COLLAPSED__ = (mode === "VIB_DASH" || mode === "AI");
+        __PURGE_COLLAPSED__ = (mode === "VIB_DASH" || mode === "AI" || mode === "WINDY");
       }
       applyPurgeCollapseState_();
     };
@@ -5458,7 +5469,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
             ctx2.strokeStyle = color;
             ctx2.lineWidth = 1.2;
             ctx2.setLineDash([5, 4]);
-            ctx2.globalAlpha = 0.7;
+            ctx2.globalAlpha = 0.75;
             ctx2.beginPath();
             ctx2.moveTo(area.left, y);
             ctx2.lineTo(area.right, y);
