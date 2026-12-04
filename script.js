@@ -728,11 +728,13 @@ function syncIframesForMode_(mode) {
     if (!ifr) continue;
 
     var targetSrc = ifr.getAttribute("data-src") || ifr.getAttribute("src") || "";
-    if (targetSrc && targetSrc !== "about:blank" && !ifr.getAttribute("data-src")) {
+    if (!targetSrc || targetSrc === "about:blank") continue;
+
+    if (!ifr.getAttribute("data-src")) {
       ifr.setAttribute("data-src", targetSrc);
     }
 
-    if (mode === pairs[i].modeKey && targetSrc && ifr.getAttribute("src") !== targetSrc) {
+    if (mode === pairs[i].modeKey && !ifr.getAttribute("src")) {
       ifr.setAttribute("src", targetSrc);
     }
   }
@@ -805,7 +807,6 @@ function renderAiAnalysis_(data){
     }
   }
 }
-
 // =========================================================
 // 8. DATA FETCHING (REST API + OFFLINE FALLBACK)
 // =========================================================
