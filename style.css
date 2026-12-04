@@ -2029,3 +2029,9 @@ body[data-theme="night"] .leaflet-image-layer {
   flex-direction: column !important;
   height: 100% !important;
 }
+
+/* ลดแอนิเมชันเสริมขณะเปิดโหมด Windy เพื่อช่วยลดภาระ GPU บน TV */
+body[data-mode="WINDY"] .scada-ticker-wrap.has-alarm,
+body[data-mode="WINDY"] .purge-row.bad {
+  animation: none !important;
+}
