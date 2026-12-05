@@ -13,7 +13,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%2300e0ff'/></svg>" />
 
   <!-- Main CSS -->
-  <link rel="stylesheet" href="style.css?v=21" />
+  <link rel="stylesheet" href="style.css?v=22" />
   <title>Industrial Belt Monitor</title>
 
   <!-- External JS Libraries -->
@@ -25,7 +25,7 @@
   <script defer src="https://unpkg.com/mqtt@5.3.5/dist/mqtt.min.js"></script>
 
   <!-- Main JS -->
-  <script defer src="script.js?v=21"></script>
+  <script defer src="script.js?v=22"></script>
 </head>
 
 <body data-theme="night" data-mode="BELT">
@@ -175,8 +175,9 @@
         <div class="secMeta mono">Live Radar • อ.บางขัน จ.นครศรีธรรมราช</div>
       </div>
       <div class="iframeWrap">
+        <!-- เปลี่ยน URL ด้านล่างเป็นลิงก์เว็บ Windy ตัวใหม่ของคุณ -->
         <iframe
-          data-src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=km/h&zoom=9&overlay=radar&level=surface&lat=8.1025&lon=99.6845"
+          data-src="https://thirasab.github.io/windy-weather/?v=2"
           loading="lazy"
           frameborder="0">
         </iframe>
