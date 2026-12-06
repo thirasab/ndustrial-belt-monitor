@@ -1,3 +1,4 @@
+แก้ข้อความ Live Radar ในส่วนหัวของ #windySection ในไฟล์ index.html ให้เป็น Live Radar • อ.ทุ่งสง จ.นครศรีธรรมราช เรียบร้อยแล้วครับ (พร้อมอัปเดตเวอร์ชันเป็น ?v=23 และ ?v=3 เพื่อกันแคชค้าง):
 <!doctype html>
 <html lang="th">
 <head>
@@ -13,7 +14,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%2300e0ff'/></svg>" />
 
   <!-- Main CSS -->
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <title>Industrial Belt Monitor</title>
 
   <!-- External JS Libraries -->
@@ -25,7 +26,7 @@
   <script defer src="https://unpkg.com/mqtt@5.3.5/dist/mqtt.min.js"></script>
 
   <!-- Main JS -->
-  <script defer src="script.js?v=22"></script>
+  <script defer src="script.js?v=23"></script>
 </head>
 
 <body data-theme="night" data-mode="BELT">
@@ -172,11 +173,11 @@
           <span class="dot ok"></span>
           <span id="windyTitle">Weather Radar • พยากรณ์อากาศ & เรดาร์ฝน (Windy)</span>
         </div>
-        <div class="secMeta mono">Live Radar • อ.บางขัน จ.นครศรีธรรมราช</div>
+        <div class="secMeta mono">Live Radar • อ.ทุ่งสง จ.นครศรีธรรมราช</div>
       </div>
       <div class="iframeWrap">
         <iframe
-          data-src="https://thirasab.github.io/Windy/?v=2"
+          data-src="https://thirasab.github.io/Windy/?v=3"
           loading="lazy"
           frameborder="0">
         </iframe>
@@ -311,3 +312,4 @@
 
 </body>
 </html>
+
