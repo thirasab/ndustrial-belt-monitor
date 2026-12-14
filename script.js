@@ -1,5 +1,5 @@
 // =========================================================
-// 1. CONFIGURATION & STATE
+// 1. CONFIGURATION & MULTI-SCREEN URL PARAMETERS
 // =========================================================
 // 🛑 นำ URL ของ Google Apps Script Web App ที่ Deploy ใหม่มาใส่ตรงนี้ 🛑
 const GAS_URL = "https://script.google.com/macros/s/AKfycbwvucmeMFhcN_6wIyOGg33kd6XKKe3K66T311r8nm7GtlA29-qmisdoo5a6Rm5q690V/exec";
@@ -10,14 +10,29 @@ const MAP_IMAGE_BOUNDS = [
   [8.09350, 99.69800]  // มุมขวาล่าง (Bottom-Right: Lat ต่ำ, Lng สูง)
 ];
 
+// อ่านค่าตั้งค่าเฉพาะจอจาก URL (เช่น ?mode=PM10&auto=0&sec=30&mute=1&theme=night&purge=0)
+const __URL_PARAMS__ = new URLSearchParams(window.location.search);
+function getUrlParam_(key) {
+  const v = __URL_PARAMS__.get(key);
+  return v !== null ? v.trim() : null;
+}
+
+const __VALID_MODES__ = ["BELT", "PM10", "VIB_DASH", "AI"];
+const __URL_MODE__ = (getUrlParam_("mode") || "").toUpperCase();
+const __INITIAL_MODE__ = __VALID_MODES__.includes(__URL_MODE__) ? __URL_MODE__ : "BELT";
+
+const __URL_SEC__ = Number(getUrlParam_("sec"));
+let AUTO_SWITCH_SEC = (isFinite(__URL_SEC__) && __URL_SEC__ >= 10) ? Math.round(__URL_SEC__) : 60;
+
+const __URL_AUTO__ = getUrlParam_("auto");
+let __AUTO_SWITCH_ENABLED__ = (__URL_AUTO__ === "0" || __URL_AUTO__ === "false") ? false : true;
+
 // Global Variables
 let MAP_POINTS = [];
 let mapCoords = {};
 let map;
-let __PAGE_MODE__ = "BELT"; // บังคับหน้าจอเริ่มต้นเป็นโหมด BELT ทุกครั้งที่เปิด/รีเฟรชหน้า
+let __PAGE_MODE__ = __INITIAL_MODE__;
 try { localStorage.removeItem("scada_page_mode"); } catch (e) {}
-let AUTO_SWITCH_SEC = 60;
-let __AUTO_SWITCH_ENABLED__ = true; // เริ่มโหมดสลับหน้าอัตโนมัติทันทีที่เปิดเว็บ
 try { localStorage.removeItem("scada_auto_switch"); } catch (e) {}
 let __AUTO_SWITCH_TIMER__ = null;
 let __AUTO_SWITCH_REMAINING__ = AUTO_SWITCH_SEC;
@@ -214,7 +229,8 @@ function setTheme(theme) {
     localStorage.removeItem("belt_theme");
     localStorage.removeItem("belt_theme_manual_hr");
   } catch (e) {}
-  setTheme("night");
+  var urlTheme = (getUrlParam_("theme") || "").toLowerCase();
+  setTheme(urlTheme === "day" ? "day" : "night");
 })();
 
 (function() {
@@ -240,8 +256,12 @@ function setOperator(name,shift){
   refreshOperatorPill();
 }
 function refreshOperatorPill(){
-  var cur=getOperator(); var pill=$id("opPill"); if(!pill) return;
-  pill.textContent=cur.name?("OP: "+cur.name+(cur.shift?" / "+cur.shift:"")):"OP: -";
+  var cur = getOperator();
+  var label = cur.name ? ("👤 Operator: " + cur.name + (cur.shift ? " / " + cur.shift : "")) : "👤 Operator: -";
+  ["opBtn", "opBtn2"].forEach(function(id){
+    var el = $id(id);
+    if (el) el.textContent = label;
+  });
 }
 function doOpPrompt(){
   var cur=getOperator();
@@ -325,10 +345,25 @@ function updateTvAudioUnlockBanner_() {
   }
 }
 
-function getBeepEnabled(){ return localStorage.getItem("belt_beep")!=="0"; }
-function setBeepEnabled(on){ localStorage.setItem("belt_beep",on?"1":"0"); updateMuteBtn(); }
+function getBeepEnabled(){
+  var urlMute = getUrlParam_("mute");
+  if (urlMute === "1" || urlMute === "true") return false;
+  if (urlMute === "0" || urlMute === "false") return true;
+  return localStorage.getItem("belt_beep") !== "0";
+}
+function setBeepEnabled(on){
+  try {
+    var url = new URL(window.location.href);
+    if (url.searchParams.has("mute")) {
+      url.searchParams.set("mute", on ? "0" : "1");
+      window.history.replaceState({}, "", url.toString());
+    }
+  } catch (e) {}
+  localStorage.setItem("belt_beep", on ? "1" : "0");
+  updateMuteBtn();
+}
 function updateMuteBtn(){
-  var lbl="Beep: "+(getBeepEnabled()?"ON":"MUTE");
+  var lbl="🔊 Beep: "+(getBeepEnabled()?"ON":"MUTE");
   ["muteBtn","muteBtn2"].forEach(function(id){ var b=$id(id); if(b) b.textContent=lbl; });
   updateTvAudioUnlockBanner_();
 }
@@ -807,7 +842,7 @@ function renderAiAnalysis_(data){
 }
 
 // =========================================================
-// 8. DATA FETCHING (REST API + OFFLINE FALLBACK)
+// 8. DATA FETCHING (REST API + OFFLINE FALLBACK + MULTI-SCREEN JITTER)
 // =========================================================
 function fetchHistory(beltName){
   var cacheKey = "history_24h_" + String(beltName || "");
@@ -1063,9 +1098,30 @@ function loadLogo(){
 }
 
 var REFRESH_SECONDS = 45;
-var failStreak=0,reloading=false,fetchInFlight=false,pollTimer=null;
-function stopPolling(){if(pollTimer){clearInterval(pollTimer);pollTimer=null;}}
-function startPolling(){stopPolling();pollTimer=setInterval(fetchStatus,REFRESH_SECONDS*1000);}
+var failStreak=0,reloading=false,fetchInFlight=false,pollTimer=null,pollingActive=false;
+
+function getNextPollDelayMs_(){
+  // สุ่มกระจายเวลาระหว่าง 42 - 52 วินาที เพื่อไม่ให้หลายจอยิงโหลดชนกันพร้อมกัน
+  var jitter = Math.floor(Math.random() * 10000) - 3000;
+  return Math.max(30000, (REFRESH_SECONDS * 1000) + jitter);
+}
+function stopPolling(){
+  pollingActive = false;
+  if(pollTimer){clearTimeout(pollTimer);pollTimer=null;}
+}
+function scheduleNextPoll_(){
+  if(!pollingActive || document.hidden) return;
+  if(pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(function(){
+    fetchStatus();
+    scheduleNextPoll_();
+  }, getNextPollDelayMs_());
+}
+function startPolling(){
+  stopPolling();
+  pollingActive = true;
+  scheduleNextPoll_();
+}
 function recordFetchOK(){
   if(failStreak>=2) showToast("Connection recovered","ok","fetch ok");
   failStreak=0;
@@ -1449,7 +1505,6 @@ function drawVibDualChart_(canvasId, data, allD18, allD20) {
     }
   });
 }
-
 // =========================================================
 // 11. MAP & POPUP RENDERERS (ZOOMABLE STATIC IMAGE map1.png)
 // =========================================================
@@ -2665,6 +2720,7 @@ function setAutoSwitchEnabled_(on){
   ["modeVibDashBtn","modeVibDashBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setPageMode("VIB_DASH");});});
   ["autoSwitchBtn","autoSwitchBtn2"].forEach(function(id){var b=$id(id);if(b) b.addEventListener("click",function(){setAutoSwitchEnabled_(!__AUTO_SWITCH_ENABLED__);});});
 })();
+
 // =========================================================
 // 14. ALARM LOG & EVENT LIST
 // =========================================================
@@ -3380,7 +3436,7 @@ window.addEventListener("resize", function () {
 });
 
 // =========================================================
-// 15. INITIALIZATION
+// 15. INITIALIZATION (MULTI-SCREEN STAGGERED START)
 // =========================================================
 document.addEventListener("DOMContentLoaded", function() {
   refreshTickerMarquee_();
@@ -3388,9 +3444,8 @@ document.addEventListener("DOMContentLoaded", function() {
   updateMuteBtn();
   loadLogo();
 
-  try { localStorage.removeItem("scada_page_mode"); } catch (e) {}
-  __PAGE_MODE__ = "BELT";
-  document.body.setAttribute("data-mode", "BELT");
+  __PAGE_MODE__ = __INITIAL_MODE__;
+  document.body.setAttribute("data-mode", __PAGE_MODE__);
 
   var canvas = document.getElementById("mapCanvas");
   if(canvas) {
@@ -3400,17 +3455,19 @@ document.addEventListener("DOMContentLoaded", function() {
     setTimeout(buildMapDotsOnce_, 500);
   }
 
-  setPageMode("BELT");
+  setPageMode(__INITIAL_MODE__);
   setAutoSwitchButtons_();
   if(__AUTO_SWITCH_ENABLED__) startAutoSwitch_();
 });
 
 window.addEventListener("load", function(){
+  // สุ่มหน่วงเวลา 50ms - 2,500ms ตอนเปิดพร้อมกันหลายจอ เพื่อป้องกันยิง API ชนกันพร้อมกันทุกเครื่อง
+  var initialDelay = 50 + Math.floor(Math.random() * 2450);
   setTimeout(function(){
     fetchStatus();
     refreshVibStatus_();
     startPolling();
-  }, 50);
+  }, initialDelay);
 });
 
 setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
@@ -4932,7 +4989,10 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
   window.__PURGE_LOW_ALARMS__ = [];
   const __PURGE_ABORT_CONTROLLERS__ = {};
   let __PURGE_LAST_GROUP_TOAST_AT__ = 0;
-  let __PURGE_COLLAPSED__ = false;
+  let __PURGE_COLLAPSED__ = (
+    getUrlParam_("purge") === "0" ||
+    (getUrlParam_("purge") !== "1" && (__PAGE_MODE__ === "VIB_DASH" || __PAGE_MODE__ === "AI"))
+  );
   let __PURGE_PREV_ALARM_IDS__ = {};
 
   function isPurgeUnused_(val) {
@@ -5143,6 +5203,8 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       const hasLowAlarm = Array.isArray(window.__PURGE_LOW_ALARMS__) && window.__PURGE_LOW_ALARMS__.length > 0;
       if (hasLowAlarm) {
         __PURGE_COLLAPSED__ = false;
+      } else if (getUrlParam_("purge") === "0") {
+        __PURGE_COLLAPSED__ = true;
       } else {
         __PURGE_COLLAPSED__ = (mode === "VIB_DASH" || mode === "AI");
       }
@@ -5797,7 +5859,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     const client = mqtt.connect(wsUrl, {
       username: MQTT_CONFIG.username,
       password: MQTT_CONFIG.password,
-      clientId: "scada_web_" + Math.random().toString(16).substring(2, 8),
+      clientId: "scada_web_" + Math.random().toString(16).substring(2, 10) + "_" + Date.now().toString(36).slice(-4),
       clean: true,
       reconnectPeriod: 5000,
       connectTimeout: 10000
