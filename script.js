@@ -41,6 +41,7 @@ let __PM_FETCH_LOCK__ = false;
 let __PM10_LATEST__ = {}, __PM10_SERIES__ = {}, __PM10_SERIES_FETCHED_AT__ = {};
 let __AI_ROWS__ = [];
 window.__PURGE_CHART__ = window.__PURGE_CHART__ || null;
+window.__WEATHER_RAIN_ALERTS__ = window.__WEATHER_RAIN_ALERTS__ || [];
 
 // =========================================================
 // 2. HELPER API CALLER (AbortController กันยิงซ้ำซ้อน)
@@ -554,7 +555,7 @@ var ov=$id("overlay"); if(ov) ov.addEventListener("click",function(e){ if(e.targ
 document.addEventListener("keydown",function(e){ if(e.key==="Escape") closeModal(); });
 
 // =========================================================
-// 7. AI ENGINE
+// 7. AI ENGINE & IFRAME CLEANUP
 // =========================================================
 function aiToNum_(v){ if(v===null||v===undefined||v==="") return null; var n=Number(v); return isFinite(n)?n:null; }
 function aiReasonCause_(type){
@@ -799,12 +800,10 @@ function syncIframesForMode_(mode) {
     }
 
     if (mode === pairs[i].modeKey) {
-      // โหลดหน้าเว็บภายนอกเฉพาะตอนเปิดเข้ามาในโหมดนี้
       if (curSrc !== targetSrc) {
         ifr.setAttribute("src", targetSrc);
       }
     } else {
-      // เมื่อสลับออกจากโหมดนี้ ให้ล้างหน้าเว็บใน iframe ทิ้งทันทีเพื่อคืน RAM และหยุดสคริปต์เบื้องหลัง
       if (curSrc && curSrc !== "about:blank") {
         try {
           if (ifr.contentWindow) ifr.contentWindow.stop();
@@ -1143,7 +1142,6 @@ var REFRESH_SECONDS = 45;
 var failStreak=0,reloading=false,fetchInFlight=false,pollTimer=null,pollingActive=false;
 
 function getNextPollDelayMs_(){
-  // สุ่มกระจายเวลาระหว่าง 42 - 52 วินาที เพื่อไม่ให้หลายจอยิงโหลดชนกันพร้อมกัน
   var jitter = Math.floor(Math.random() * 10000) - 3000;
   return Math.max(30000, (REFRESH_SECONDS * 1000) + jitter);
 }
@@ -3437,9 +3435,10 @@ function updateGlobalLeftAlarms_() {
   var purgeMsgs = Array.isArray(window.__PURGE_LOW_ALARMS__)
     ? window.__PURGE_LOW_ALARMS__.map(a => `🚨 Purge ${a.name} (${a.sheetCol}): ${a.val.toFixed(2)} Bar (<4.0 Bar)`)
     : [];
+  var weatherMsgs = Array.isArray(window.__WEATHER_RAIN_ALERTS__) ? window.__WEATHER_RAIN_ALERTS__ : [];
 
   var beltMsgs = activeAlarms.map(a => '⚠️ ' + a.belt + ': ' + (a.alarmMsg || a.alarmType));
-  var allMsgs = purgeMsgs.concat(beltMsgs);
+  var allMsgs = purgeMsgs.concat(weatherMsgs).concat(beltMsgs);
 
   if (allMsgs.length === 0) {
     setLiveTickerHtml_('✅ SYSTEM NORMAL: All sensors and transport belts are operating within standard parameters.', false);
@@ -3504,7 +3503,6 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 
 window.addEventListener("load", function(){
-  // สุ่มหน่วงเวลา 50ms - 2,500ms ตอนเปิดพร้อมกันหลายจอ เพื่อป้องกันยิง API ชนกันพร้อมกันทุกเครื่อง
   var initialDelay = 50 + Math.floor(Math.random() * 2450);
   setTimeout(function(){
     fetchStatus();
@@ -3670,7 +3668,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
   resetIdleTimer();
 })();
-         // =========================================================
+// =========================================================
 // 21. DRAG & DROP LAYOUT EDITOR + ADD / EDIT / DELETE / TEST POS
 // =========================================================
 (function() {
@@ -5125,6 +5123,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     }
 
     const purgeMsgs = lowAlarms.map(a => `🚨 Purge ${a.name} (${a.sheetCol}): ${a.val.toFixed(2)} Bar (<4.0 Bar)`);
+    const weatherMsgs = Array.isArray(window.__WEATHER_RAIN_ALERTS__) ? window.__WEATHER_RAIN_ALERTS__ : [];
     let beltMsgs = [];
     if (window.__LAST_DATA__ && typeof buildAiRows_ === "function") {
       const aiRows = buildAiRows_(window.__LAST_DATA__);
@@ -5133,7 +5132,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
         .map(a => `⚠️ ${a.belt}: ${a.alarmMsg || a.alarmType}`);
     }
 
-    const allMsgs = purgeMsgs.concat(beltMsgs);
+    const allMsgs = purgeMsgs.concat(weatherMsgs).concat(beltMsgs);
     if (allMsgs.length === 0) {
       setLiveTickerHtml_('✅ SYSTEM NORMAL: All sensors, transport belts, and purge air (<4.0 Bar) are normal.', false);
     } else {
@@ -6134,6 +6133,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     updateScreenRoleBadge_();
   }
 })();
+
 // =========================================================
 // 24. LIGHTWEIGHT THUNG SONG WEATHER PILL (OPEN-METEO API)
 // =========================================================
@@ -6143,9 +6143,32 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
   const WEATHER_CACHE_KEY = "scada_thungsong_weather_v1";
   const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000; // อัปเดตทุก 15 นาที
   const WEATHER_POLL_INTERVAL_MS = 5 * 60 * 1000;
+  const RAIN_ALERT_THRESHOLD_PCT = 70; // แจ้งเตือนใน LIVE LOG เมื่อโอกาสฝนมากกว่า 70%
 
   let __WEATHER_ABORT__ = null;
   let __WEATHER_TIMER__ = null;
+
+  function syncWeatherRainAlertToTicker_(info) {
+    var temp = (info && info.temp != null && isFinite(Number(info.temp))) ? Math.round(Number(info.temp)) : null;
+    var rainProb = (info && info.rainProb != null && isFinite(Number(info.rainProb))) ? Math.round(Number(info.rainProb)) : null;
+    var precip = (info && info.precip != null && isFinite(Number(info.precip))) ? Number(info.precip) : 0;
+
+    var isHighRain = (rainProb != null && rainProb > RAIN_ALERT_THRESHOLD_PCT) || (precip > 0 && (rainProb == null || rainProb > RAIN_ALERT_THRESHOLD_PCT));
+
+    if (isHighRain) {
+      var parts = ["🌧️ RAIN ALERT อ.ทุ่งสง"];
+      if (rainProb != null) parts.push("โอกาสฝนชั่วโมงนี้ " + rainProb + "% (>70%)");
+      if (precip > 0) parts.push("ฝนตก " + precip.toFixed(1) + " mm");
+      if (temp != null) parts.push(temp + "°C");
+      window.__WEATHER_RAIN_ALERTS__ = [parts.join(" • ")];
+    } else {
+      window.__WEATHER_RAIN_ALERTS__ = [];
+    }
+
+    if (typeof updateGlobalLeftAlarms_ === "function") {
+      updateGlobalLeftAlarms_();
+    }
+  }
 
   function ensureWeatherPillEl_() {
     var existing = document.getElementById("thungSongWeatherPill");
@@ -6223,7 +6246,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
     pill.classList.remove("rain-warn", "rain-high");
     var icon = "⛅";
-    if (precip > 0 || (rainProb != null && rainProb >= 70)) {
+    if (precip > 0 || (rainProb != null && rainProb > RAIN_ALERT_THRESHOLD_PCT)) {
       icon = "🌧️";
       pill.classList.add("rain-high");
     } else if (rainProb != null && rainProb >= 40) {
@@ -6240,6 +6263,8 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
       "อุณหภูมิ: " + tempTxt +
       " | โอกาสเกิดฝนชั่วโมงนี้: " + rainTxt +
       (precip > 0 ? (" | ปริมาณฝน: " + precip.toFixed(1) + " mm") : "");
+
+    syncWeatherRainAlertToTicker_(info);
   }
 
   function fetchThungSongWeather_(force) {
