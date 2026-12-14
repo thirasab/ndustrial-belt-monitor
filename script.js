@@ -790,15 +790,27 @@ function syncIframesForMode_(mode) {
     var ifr = sec.querySelector("iframe");
     if (!ifr) continue;
 
-    var targetSrc = ifr.getAttribute("data-src") || ifr.getAttribute("src") || "";
-    if (!targetSrc || targetSrc === "about:blank") continue;
+    var curSrc = ifr.getAttribute("src") || "";
+    var targetSrc = ifr.getAttribute("data-src") || (curSrc !== "about:blank" ? curSrc : "");
+    if (!targetSrc) continue;
 
     if (!ifr.getAttribute("data-src")) {
       ifr.setAttribute("data-src", targetSrc);
     }
 
-    if (mode === pairs[i].modeKey && !ifr.getAttribute("src")) {
-      ifr.setAttribute("src", targetSrc);
+    if (mode === pairs[i].modeKey) {
+      // โหลดหน้าเว็บภายนอกเฉพาะตอนเปิดเข้ามาในโหมดนี้
+      if (curSrc !== targetSrc) {
+        ifr.setAttribute("src", targetSrc);
+      }
+    } else {
+      // เมื่อสลับออกจากโหมดนี้ ให้ล้างหน้าเว็บใน iframe ทิ้งทันทีเพื่อคืน RAM และหยุดสคริปต์เบื้องหลัง
+      if (curSrc && curSrc !== "about:blank") {
+        try {
+          if (ifr.contentWindow) ifr.contentWindow.stop();
+        } catch (_) {}
+        ifr.setAttribute("src", "about:blank");
+      }
     }
   }
 }
