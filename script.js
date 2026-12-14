@@ -97,7 +97,7 @@ async function callGasAPI(action, params = {}, method = 'GET', bodyData = null, 
 }
 
 // =========================================================
-// 3. HELPERS, OFFLINE CACHE & MEMORY CLEANUP
+// 3. HELPERS, OFFLINE CACHE & NON-BLOCKING ERROR HANDLER
 // =========================================================
 function $id(id){ return document.getElementById(id); }
 function setText(id,val){ var el=$id(id); if(!el) return false; el.textContent=(val==null?"":val); return true; }
@@ -198,17 +198,47 @@ function formatShortTimeMobile_(rawVal) {
   return s;
 }
 
-function hardCrashScreen(title,msg,stack){
-  try{stopPolling();}catch(_){}
-  document.body.innerHTML='<div style="font-family:ui-monospace,Menlo,Consolas,monospace;padding:16px;">'+
-    '<h3 style="margin:0 0 10px 0;">'+title+'</h3>'+
-    '<div style="color:#ff9f0a;font-weight:900;">'+String(msg||"")+'</div>'+
-    '<pre style="white-space:pre-wrap;opacity:.85;margin-top:10px;">'+(stack||"")+'</pre>'+
-    '<button onclick="location.reload()" style="margin-top:12px;padding:10px 12px;">Reload</button>'+
-    '</div>';
+var __LAST_UI_ERR_AT__ = 0;
+var __LAST_UI_ERR_MSG__ = "";
+
+function notifyUiError_(title, rawMsg, stack) {
+  try {
+    var msgStr = "";
+    if (rawMsg && typeof rawMsg === "object") {
+      msgStr = rawMsg.message || JSON.stringify(rawMsg);
+    } else {
+      msgStr = String(rawMsg || "Unknown error");
+    }
+
+    if (msgStr.indexOf("ResizeObserver loop") >= 0) return;
+
+    console.error("[" + title + "]", msgStr, stack || "");
+
+    var now = Date.now();
+    if (msgStr === __LAST_UI_ERR_MSG__ && (now - __LAST_UI_ERR_AT__) < 8000) {
+      return;
+    }
+    __LAST_UI_ERR_MSG__ = msgStr;
+    __LAST_UI_ERR_AT__ = now;
+
+    if (typeof showToast === "function" && $id("toastWrap")) {
+      var shortMsg = msgStr.length > 110 ? (msgStr.slice(0, 110) + "…") : msgStr;
+      showToast(title, "err", shortMsg);
+    }
+  } catch (_) {}
 }
-window.addEventListener("error",function(e){ hardCrashScreen("SCADA UI crashed",(e&&e.message)||"Unknown",(e&&e.error&&e.error.stack)||""); });
-window.addEventListener("unhandledrejection",function(e){ hardCrashScreen("SCADA Promise crashed",(e&&e.reason)||"Unknown",""); });
+
+window.addEventListener("error", function(e) {
+  var msg = (e && e.message) || "Unknown script error";
+  var stk = (e && e.error && e.error.stack) || "";
+  notifyUiError_("UI Warning", msg, stk);
+});
+
+window.addEventListener("unhandledrejection", function(e) {
+  var reason = e ? e.reason : "Unknown promise rejection";
+  var stk = (reason && reason.stack) ? reason.stack : "";
+  notifyUiError_("Network / Task Warning", reason, stk);
+});
 
 function setTheme(theme) {
   theme = (theme === "day") ? "day" : "night";
@@ -2631,7 +2661,8 @@ function shouldPauseAutoSwitch_(){
          isShown_($id("reportFormOverlay")) ||
          isShown_($id("mapPopup")) ||
          isShown_($id("qrOverlay")) ||
-         isShown_($id("layoutEditorBar"));
+         isShown_($id("layoutEditorBar")) ||
+         (window.Swal && typeof Swal.isVisible === "function" && Swal.isVisible());
 }
 
 function setAutoSwitchButtons_(){
@@ -3627,7 +3658,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
 
   resetIdleTimer();
 })();
-// =========================================================
+         // =========================================================
 // 21. DRAG & DROP LAYOUT EDITOR + ADD / EDIT / DELETE / TEST POS
 // =========================================================
 (function() {
@@ -5898,6 +5929,7 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     connectHiveMq_();
   }
 })();
+
 // =========================================================
 // 23. MULTI-SCREEN SETUP MODAL & SCREEN ROLE BADGE
 // =========================================================
