@@ -145,6 +145,26 @@ body {
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
 }
 
+.screenBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 224, 255, 0.45);
+  background: rgba(0, 224, 255, 0.12);
+  color: var(--scada-cyan);
+  font-size: 10px;
+  font-weight: 1000;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+[data-theme="day"] .screenBadge {
+  border-color: rgba(2, 132, 199, 0.45);
+  background: rgba(2, 132, 199, 0.12);
+  color: #0284c7;
+}
+
 .btn {
   cursor: pointer;
   user-select: none;
@@ -245,6 +265,11 @@ body {
   box-shadow: 0 4px 12px rgba(31, 210, 122, 0.4) !important;
 }
 
+.btn-timer-warn {
+  border-color: #ff9f0a !important;
+  box-shadow: 0 0 12px rgba(255, 159, 10, 0.6) !important;
+}
+
 .connBadge {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border);
@@ -277,7 +302,7 @@ body {
 .dropdown-content {
   display: none; position: absolute; right: 0; top: calc(100% + 5px);
   background: linear-gradient(180deg, var(--panel), var(--panel2));
-  min-width: 195px; box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+  min-width: 205px; box-shadow: 0 10px 25px rgba(0,0,0,0.6);
   border: 1px solid var(--border); border-radius: 10px; z-index: 10000;
   flex-direction: column; overflow: hidden;
 }
@@ -286,7 +311,7 @@ body {
 @keyframes fadeDown { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 
 .dropdown-content button {
-  background: transparent; border: none; color: var(--text); padding: 12px 16px;
+  background: transparent; border: none; color: var(--text); padding: 11px 16px;
   text-align: left; cursor: pointer; font-size: 12px; font-weight: 900;
   border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; gap: 8px; width: 100%;
 }
@@ -1114,6 +1139,29 @@ body[data-mode="PM10"] .posCard {
   }
 }
 
+@media (min-width: 2200px) {
+  body:not([data-mode="PM10"]) .posCard {
+    min-width: 185px !important;
+    max-width: 260px !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+  }
+
+  body:not([data-mode="PM10"]) .posCardTitle .t,
+  body:not([data-mode="PM10"]) .posCardTitle .sum,
+  body:not([data-mode="PM10"]) .posLeft,
+  body:not([data-mode="PM10"]) .posRight {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+  }
+
+  .mapDot {
+    width: 34px !important;
+    height: 34px !important;
+    font-size: 14px !important;
+  }
+}
+
 .posCardTitle {
   gap: 4px !important;
   margin-bottom: 2px !important;
@@ -1203,6 +1251,16 @@ body[data-mode="PM10"] .posCard {
   font-size: 11.5px !important;
   border-radius: 7px !important;
   letter-spacing: 0.2px !important;
+}
+
+/* ปรับขนาดปุ่มอัตโนมัติเมื่อเปิดแบบแบ่งครึ่งจอ (Split-Screen 769px - 1180px) */
+@media (min-width: 769px) and (max-width: 1180px) {
+  .sub { display: none !important; }
+  .top .btn,
+  .top .modeBtn {
+    padding: 4px 6px !important;
+    font-size: 10px !important;
+  }
 }
 
 .top .pill {
