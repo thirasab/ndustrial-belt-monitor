@@ -5898,3 +5898,195 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     connectHiveMq_();
   }
 })();
+// =========================================================
+// 23. MULTI-SCREEN SETUP MODAL & SCREEN ROLE BADGE
+// =========================================================
+(function initMultiScreenSetup_() {
+  function updateScreenRoleBadge_() {
+    var badge = document.getElementById("screenRoleBadge");
+    if (!badge) return;
+
+    var customName = getUrlParam_("screen") || getUrlParam_("name") || "";
+    var hasCustomParam = !!(
+      customName ||
+      getUrlParam_("mode") ||
+      getUrlParam_("auto") ||
+      getUrlParam_("mute") ||
+      getUrlParam_("purge")
+    );
+
+    if (!hasCustomParam) {
+      badge.style.display = "none";
+      return;
+    }
+
+    var modeLabel = __PAGE_MODE__;
+    var autoLabel = __AUTO_SWITCH_ENABLED__ ? ("AUTO " + AUTO_SWITCH_SEC + "s") : "FIXED";
+    var muteLabel = getBeepEnabled() ? "" : " • MUTE";
+    var prefix = customName ? (customName + " • ") : "📺 ";
+
+    badge.style.display = "inline-flex";
+    badge.textContent = prefix + modeLabel + " (" + autoLabel + ")" + muteLabel;
+  }
+
+  function buildScreenUrl_(opts) {
+    var url = new URL(window.location.origin + window.location.pathname);
+    if (opts.screen) url.searchParams.set("screen", opts.screen);
+    if (opts.mode && opts.mode !== "BELT") url.searchParams.set("mode", opts.mode);
+    else if (opts.mode === "BELT" && opts.auto === "0") url.searchParams.set("mode", "BELT");
+
+    if (opts.auto === "0") {
+      url.searchParams.set("auto", "0");
+    } else if (opts.sec && Number(opts.sec) !== 60) {
+      url.searchParams.set("sec", String(opts.sec));
+    }
+
+    if (opts.mute === "1") url.searchParams.set("mute", "1");
+    if (opts.purge === "0") url.searchParams.set("purge", "0");
+    if (opts.theme === "day") url.searchParams.set("theme", "day");
+    return url.toString();
+  }
+
+  function openMultiScreenModal_() {
+    var curScreen = getUrlParam_("screen") || "";
+    var curMode = __PAGE_MODE__ || "BELT";
+    var curAuto = __AUTO_SWITCH_ENABLED__ ? "1" : "0";
+    var curSec = AUTO_SWITCH_SEC || 60;
+    var curMute = getBeepEnabled() ? "0" : "1";
+    var curPurge = (getUrlParam_("purge") === "0") ? "0" : "1";
+    var curTheme = document.body.getAttribute("data-theme") || "night";
+
+    Swal.fire({
+      title: "🖥️ ตั้งค่าลิงก์แยกแต่ละหน้าจอ",
+      width: 560,
+      html:
+        '<div style="text-align:left; display:flex; flex-direction:column; gap:10px; font-size:13px;">' +
+          '<div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">ชื่อป้ายประจำจอ (ไม่บังคับ)</label>' +
+              '<input id="msScreenName" type="text" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:13px;" placeholder="เช่น TV1, TV2, ห้องคุม" value="' + esc(curScreen) + '">' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">หน้าจอเริ่มต้น (Mode)</label>' +
+              '<select id="msMode" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:13px;">' +
+                '<option value="BELT" ' + (curMode === "BELT" ? "selected" : "") + '>Damaged belt (แผนที่สายพาน)</option>' +
+                '<option value="PM10" ' + (curMode === "PM10" ? "selected" : "") + '>PM10 (แผนที่ฝุ่น)</option>' +
+                '<option value="VIB_DASH" ' + (curMode === "VIB_DASH" ? "selected" : "") + '>Vib Dashboard (ความสั่นสะเทือน)</option>' +
+                '<option value="AI" ' + (curMode === "AI" ? "selected" : "") + '>Noise Sensor (เสียง)</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid; grid-template-columns: 1fr 110px; gap:8px;">' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">การสลับหน้าอัตโนมัติ (Auto Switch)</label>' +
+              '<select id="msAuto" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:13px;">' +
+                '<option value="1" ' + (curAuto === "1" ? "selected" : "") + '>🔄 เปิดสลับหน้าอัตโนมัติ</option>' +
+                '<option value="0" ' + (curAuto === "0" ? "selected" : "") + '>📌 ล็อกค้างหน้านี้ตลอดเวลา</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">รอบสลับ (วิ)</label>' +
+              '<input id="msSec" type="number" min="10" max="600" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:13px;" value="' + curSec + '">' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px;">' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">เสียงเตือน</label>' +
+              '<select id="msMute" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:12.5px;">' +
+                '<option value="0" ' + (curMute === "0" ? "selected" : "") + '>🔊 เปิดเสียง</option>' +
+                '<option value="1" ' + (curMute === "1" ? "selected" : "") + '>🔇 ปิดเสียงจอนี้</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">กล่อง Purge Air</label>' +
+              '<select id="msPurge" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:12.5px;">' +
+                '<option value="1" ' + (curPurge === "1" ? "selected" : "") + '>แสดงปกติ</option>' +
+                '<option value="0" ' + (curPurge === "0" ? "selected" : "") + '>พับเก็บไว้</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-weight:bold; display:block; margin-bottom:4px;">ธีมสีจอ</label>' +
+              '<select id="msTheme" class="swal2-input" style="margin:0; width:100%; height:36px; font-size:12.5px;">' +
+                '<option value="night" ' + (curTheme === "night" ? "selected" : "") + '>🌙 Night</option>' +
+                '<option value="day" ' + (curTheme === "day" ? "selected" : "") + '>☀️ Day</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<label style="font-weight:bold; display:block; margin-bottom:4px;">URL สำหรับนำไปเปิดบนหน้าจอเป้าหมาย:</label>' +
+            '<input id="msResultUrl" type="text" readonly class="swal2-input mono" style="margin:0; width:100%; height:36px; font-size:11.5px; color:#00e0ff; background:rgba(0,0,0,0.35);">' +
+          '</div>' +
+        '</div>',
+      showDenyButton: true,
+      showCancelButton: true,
+      confirmButtonText: "📋 คัดลอก URL",
+      denyButtonText: "🚀 ใช้กับจอนี้เลย",
+      cancelButtonText: "ปิด",
+      confirmButtonColor: "#0284c7",
+      denyButtonColor: "#1fd27a",
+      didOpen: function() {
+        var ids = ["msScreenName", "msMode", "msAuto", "msSec", "msMute", "msPurge", "msTheme"];
+        var outInp = document.getElementById("msResultUrl");
+        function refreshPreview() {
+          outInp.value = buildScreenUrl_({
+            screen: document.getElementById("msScreenName").value.trim(),
+            mode: document.getElementById("msMode").value,
+            auto: document.getElementById("msAuto").value,
+            sec: document.getElementById("msSec").value,
+            mute: document.getElementById("msMute").value,
+            purge: document.getElementById("msPurge").value,
+            theme: document.getElementById("msTheme").value
+          });
+        }
+        ids.forEach(function(id) {
+          var el = document.getElementById(id);
+          if (el) {
+            el.addEventListener("input", refreshPreview);
+            el.addEventListener("change", refreshPreview);
+          }
+        });
+        refreshPreview();
+      }
+    }).then(function(res) {
+      var finalUrl = document.getElementById("msResultUrl") ? document.getElementById("msResultUrl").value : window.location.href;
+      if (res.isConfirmed) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(finalUrl).then(function() {
+            showToast("คัดลอก URL หน้าจอแล้ว!", "ok", "นำไปวางเปิดใน TV หรือเบราว์เซอร์เครื่องอื่นได้เลย");
+          });
+        } else {
+          showToast("คัดลอกลิงก์จากช่อง URL ได้เลย", "ok");
+        }
+      } else if (res.isDenied) {
+        window.location.href = finalUrl;
+      }
+    });
+  }
+
+  ["multiScreenBtn", "multiScreenBtn2"].forEach(function(id) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener("click", function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var dd = document.querySelector(".dropdown-content.show");
+      if (dd) dd.classList.remove("show");
+      openMultiScreenModal_();
+    });
+  });
+
+  if (typeof window.setPageMode === "function" && !window.setPageMode.__badgeHooked) {
+    var origSetMode = window.setPageMode;
+    window.setPageMode = function() {
+      origSetMode.apply(this, arguments);
+      updateScreenRoleBadge_();
+    };
+    window.setPageMode.__badgeHooked = true;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", updateScreenRoleBadge_);
+  } else {
+    updateScreenRoleBadge_();
+  }
+})();
