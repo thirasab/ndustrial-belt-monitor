@@ -6134,3 +6134,186 @@ setTimeout(function() { location.reload(); }, 6 * 60 * 60 * 1000);
     updateScreenRoleBadge_();
   }
 })();
+// =========================================================
+// 24. LIGHTWEIGHT THUNG SONG WEATHER PILL (OPEN-METEO API)
+// =========================================================
+(function initThungSongWeatherPill_() {
+  const WEATHER_LAT = 8.165;
+  const WEATHER_LNG = 99.680;
+  const WEATHER_CACHE_KEY = "scada_thungsong_weather_v1";
+  const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000; // อัปเดตทุก 15 นาที
+  const WEATHER_POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+  let __WEATHER_ABORT__ = null;
+  let __WEATHER_TIMER__ = null;
+
+  function ensureWeatherPillEl_() {
+    var existing = document.getElementById("thungSongWeatherPill");
+    if (existing) return existing;
+
+    var leftBar = document.querySelector(".top .left");
+    if (!leftBar) return null;
+
+    var pill = document.createElement("span");
+    pill.id = "thungSongWeatherPill";
+    pill.className = "weather-top-pill";
+    pill.textContent = "ทุ่งสง: --°C • ฝน --%";
+    pill.title = "พยากรณ์อากาศ อ.ทุ่งสง (Open-Meteo)";
+
+    var connBadge = document.getElementById("connBadge");
+    if (connBadge && connBadge.parentNode === leftBar) {
+      connBadge.insertAdjacentElement("afterend", pill);
+    } else {
+      leftBar.appendChild(pill);
+    }
+    return pill;
+  }
+
+  function readCachedWeather_() {
+    try {
+      var raw = localStorage.getItem(WEATHER_CACHE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.data || !parsed.fetchedAt) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeCachedWeather_(data) {
+    try {
+      localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({
+        fetchedAt: Date.now(),
+        data: data
+      }));
+    } catch (_) {}
+  }
+
+  function getCurrentHourRainProb_(hourly) {
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.precipitation_probability)) {
+      return null;
+    }
+    var now = new Date();
+    var pad = function(n) { return String(n).padStart(2, "0"); };
+    var targetPrefix =
+      now.getFullYear() + "-" +
+      pad(now.getMonth() + 1) + "-" +
+      pad(now.getDate()) + "T" +
+      pad(now.getHours());
+
+    for (var i = 0; i < hourly.time.length; i++) {
+      var tStr = String(hourly.time[i] || "");
+      if (tStr.indexOf(targetPrefix) === 0) {
+        var prob = Number(hourly.precipitation_probability[i]);
+        return isFinite(prob) ? Math.round(prob) : null;
+      }
+    }
+    var fallbackProb = Number(hourly.precipitation_probability[0]);
+    return isFinite(fallbackProb) ? Math.round(fallbackProb) : null;
+  }
+
+  function renderWeatherPill_(info) {
+    var pill = ensureWeatherPillEl_();
+    if (!pill || !info) return;
+
+    var temp = (info.temp != null && isFinite(Number(info.temp))) ? Math.round(Number(info.temp)) : null;
+    var rainProb = (info.rainProb != null && isFinite(Number(info.rainProb))) ? Math.round(Number(info.rainProb)) : null;
+    var precip = (info.precip != null && isFinite(Number(info.precip))) ? Number(info.precip) : 0;
+
+    pill.classList.remove("rain-warn", "rain-high");
+    var icon = "⛅";
+    if (precip > 0 || (rainProb != null && rainProb >= 70)) {
+      icon = "🌧️";
+      pill.classList.add("rain-high");
+    } else if (rainProb != null && rainProb >= 40) {
+      icon = "🌦️";
+      pill.classList.add("rain-warn");
+    }
+
+    var tempTxt = (temp != null) ? (temp + "°C") : "--°C";
+    var rainTxt = (rainProb != null) ? ("ฝน " + rainProb + "%") : "ฝน --%";
+
+    pill.textContent = icon + " ทุ่งสง " + tempTxt + " • " + rainTxt;
+    pill.title =
+      "อ.ทุ่งสง จ.นครศรีธรรมราช (Open-Meteo)\n" +
+      "อุณหภูมิ: " + tempTxt +
+      " | โอกาสเกิดฝนชั่วโมงนี้: " + rainTxt +
+      (precip > 0 ? (" | ปริมาณฝน: " + precip.toFixed(1) + " mm") : "");
+  }
+
+  function fetchThungSongWeather_(force) {
+    ensureWeatherPillEl_();
+    var cached = readCachedWeather_();
+    if (cached && cached.data) {
+      renderWeatherPill_(cached.data);
+      if (!force && (Date.now() - cached.fetchedAt) < WEATHER_CACHE_TTL_MS) {
+        return;
+      }
+    }
+
+    if (document.hidden) return;
+
+    if (__WEATHER_ABORT__) {
+      try { __WEATHER_ABORT__.abort(); } catch (_) {}
+    }
+    __WEATHER_ABORT__ = new AbortController();
+
+    var apiUrl =
+      "https://api.open-meteo.com/v1/forecast" +
+      "?latitude=" + encodeURIComponent(WEATHER_LAT) +
+      "&longitude=" + encodeURIComponent(WEATHER_LNG) +
+      "&current=temperature_2m,precipitation" +
+      "&hourly=precipitation_probability" +
+      "&forecast_days=1" +
+      "&timezone=Asia%2FBangkok";
+
+    var timeoutId = setTimeout(function() {
+      if (__WEATHER_ABORT__) {
+        try { __WEATHER_ABORT__.abort(); } catch (_) {}
+      }
+    }, 8000);
+
+    fetch(apiUrl, { signal: __WEATHER_ABORT__.signal })
+      .then(function(resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.json();
+      })
+      .then(function(json) {
+        clearTimeout(timeoutId);
+        var cur = json && json.current ? json.current : {};
+        var info = {
+          temp: cur.temperature_2m,
+          precip: cur.precipitation,
+          rainProb: getCurrentHourRainProb_(json && json.hourly)
+        };
+        writeCachedWeather_(info);
+        renderWeatherPill_(info);
+      })
+      .catch(function(err) {
+        clearTimeout(timeoutId);
+        if (err && err.name === "AbortError") return;
+        console.warn("[Open-Meteo Weather]", String(err));
+      });
+  }
+
+  function startWeatherLoop_() {
+    if (__WEATHER_TIMER__) clearInterval(__WEATHER_TIMER__);
+    fetchThungSongWeather_(false);
+    __WEATHER_TIMER__ = setInterval(function() {
+      fetchThungSongWeather_(false);
+    }, WEATHER_POLL_INTERVAL_MS);
+  }
+
+  document.addEventListener("visibilitychange", function() {
+    if (!document.hidden) {
+      fetchThungSongWeather_(false);
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startWeatherLoop_);
+  } else {
+    startWeatherLoop_();
+  }
+})();
